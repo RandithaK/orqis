@@ -100,7 +100,7 @@ class ModelConfigBody(BaseModel):
 
 
 @router.put("/models/{model_id}/config")
-def configure(model_id: str, body: ModelConfigBody, request: Request) -> dict:
+async def configure(model_id: str, body: ModelConfigBody, request: Request) -> dict:
     eng = engine(request)
     _record_or_404(eng, model_id)
     eng.registry.set_overrides(model_id, **body.model_dump())
@@ -108,7 +108,7 @@ def configure(model_id: str, body: ModelConfigBody, request: Request) -> dict:
 
 
 @router.post("/models/{model_id}/download", status_code=202)
-def download_model(model_id: str, request: Request) -> dict:
+async def download_model(model_id: str, request: Request) -> dict:
     eng = engine(request)
     rec = _record_or_404(eng, model_id)
     if rec.installed:
@@ -126,7 +126,7 @@ def catalog(request: Request) -> dict:
 
 
 @router.post("/catalog/{entry_id}/download", status_code=202)
-def download_catalog(entry_id: str, request: Request) -> dict:
+async def download_catalog(entry_id: str, request: Request) -> dict:
     eng = engine(request)
     entry = next((c for c in eng.catalog if c.id == entry_id), None)
     if entry is None:
