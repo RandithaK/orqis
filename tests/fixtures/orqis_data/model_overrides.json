@@ -1,0 +1,10 @@
+{
+  "small": {
+    "ctx": 8192,
+    "gpu_layers": 99
+  },
+  "coding": {
+    "ctx": 16384,
+    "gpu_layers": 99
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "vram_budget_gb": 7.5,
+  "ram_budget_gb": 24.0,
+  "threads": 6,
+  "batch_size": 512,
+  "gpu_layers": 99,
+  "flash_attn": true
+}

@@ -1,0 +1,55 @@
+runtime_packages:
+  - onnxruntime-directml==1.24.4
+  - numpy==2.5.5
+  - pillow==13.0.0
+  - tokenizers==0.23.3
+
+output_folder: images
+idle_release_s: 90.0
+
+models:
+  - id: sd-turbo
+    name: SD-Turbo
+    publisher: Stability AI
+    description: Fast 512x512 images in a single step.
+    repo: Heliosoph/sd-turbo-onnx
+    revision: af9b98d8953bf466253d7c6f4d3b1ab776bffcd9
+    include: [model_index.json, scheduler/, tokenizer/, text_encoder/, unet/, vae_decoder/]
+    architecture: sd
+    size_gb: 2.4
+    vram_gb: 4.5
+    width: 512
+    height: 512
+    steps: 1
+    max_steps: 4
+    guidance: 0.0
+    sampler: auto
+    cpu_text_encoders: true
+    fp16: false
+    tags: [fast, drafts]
+    content_note: ""
+    license: Stability AI Community License
+    license_url: https://huggingface.co/stabilityai/sd-turbo/blob/main/LICENSE.md
+
+  - id: dreamshaper-xl
+    name: DreamShaper XL
+    publisher: Lykon
+    description: SDXL quality at 1024x1024.
+    repo: softwareweaver/dreamshaper-xl-1-0-Olive-Onnx
+    revision: 4ab326d414099a16391303e60c133668a5091059
+    include: [model_index.json, scheduler/, tokenizer/, tokenizer_2/, text_encoder/, text_encoder_2/, unet/, vae_decoder/]
+    architecture: sdxl
+    size_gb: 9.1
+    vram_gb: 6.9
+    width: 1024
+    height: 1024
+    steps: 25
+    max_steps: 40
+    guidance: 6.0
+    sampler: euler_a
+    cpu_text_encoders: true
+    fp16: false
+    tags: [high quality, 1024 px, versatile]
+    content_note: ""
+    license: CreativeML OpenRAIL++-M
+    license_url: https://huggingface.co/Lykon/dreamshaper-xl-1-0

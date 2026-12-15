@@ -1,0 +1,40 @@
+{
+  "models": {
+    "small": {
+      "gen_tps": 152.4,
+      "gen_n": 14,
+      "prefill_tps": 2150.0,
+      "prefill_n": 10,
+      "load_s": 1.85,
+      "load_n": 4
+    },
+    "coding": {
+      "gen_tps": 104.8,
+      "gen_n": 9,
+      "prefill_tps": 1680.5,
+      "prefill_n": 8,
+      "load_s": 2.31,
+      "load_n": 3
+    },
+    "reasoning": {
+      "gen_tps": 66.2,
+      "gen_n": 6,
+      "prefill_tps": 1120.0,
+      "prefill_n": 5,
+      "load_s": 3.42,
+      "load_n": 2
+    }
+  },
+  "agents": {
+    "data": {
+      "prompt_tokens": 1840.0,
+      "completion_tokens": 310.0,
+      "n": 7
+    },
+    "coding": {
+      "prompt_tokens": 2450.0,
+      "completion_tokens": 520.0,
+      "n": 5
+    }
+  }
+}

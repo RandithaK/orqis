@@ -1,0 +1,30 @@
+{
+  "small": {
+    "load_s": 1.85,
+    "warmup_s": 0.42,
+    "vram_gb": 2.45,
+    "vram_source": "runtime",
+    "ttft_ms": 62,
+    "tok_s": 152.4,
+    "prompt_tok_s": 2150.0,
+    "completion_tokens": 192,
+    "ctx": 8192,
+    "gpu_layers": 99,
+    "runtime_build": "llama.cpp-b12844",
+    "measured_at": 1765800000.0
+  },
+  "coding": {
+    "load_s": 2.31,
+    "warmup_s": 0.55,
+    "vram_gb": 3.92,
+    "vram_source": "nvml-delta",
+    "ttft_ms": 94,
+    "tok_s": 104.8,
+    "prompt_tok_s": 1680.5,
+    "completion_tokens": 192,
+    "ctx": 16384,
+    "gpu_layers": 99,
+    "runtime_build": "llama.cpp-b12844",
+    "measured_at": 1765800100.0
+  }
+}
