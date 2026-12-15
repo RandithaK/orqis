@@ -2,7 +2,6 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const vm = require('node:vm')
 
 const root = path.resolve(__dirname, '..')
 const srcRoot = path.join(root, 'apps/desktop/src/renderer/src')
@@ -234,7 +233,9 @@ function createStoreHarness() {
     atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
     btoa: (bin) => Buffer.from(bin, 'binary').toString('base64')
   }
-  const context = vm.createContext(sandbox)
+  const envEntries = Object.entries(sandbox)
+  const envNames = envEntries.map(([k]) => k)
+  const envValues = envEntries.map(([, v]) => v)
   const moduleCache = new Map()
 
   const resolveTs = (fromFile, spec) => {
@@ -269,12 +270,17 @@ function createStoreHarness() {
       if (spec === 'zustand') return zustand
       return loadModule(resolveTs(filePath, spec))
     }
-    const wrapper = vm.runInContext(
-      `(function(exports, require, module, __filename, __dirname) {\n${js}\n})`,
-      context,
-      { filename: filePath }
+    // Compile in the current realm so Objects/Arrays/Errors match assert.deepEqual & instanceof checks.
+    const wrapper = new Function(
+      'exports',
+      'require',
+      'module',
+      '__filename',
+      '__dirname',
+      ...envNames,
+      `${js}\n//# sourceURL=${filePath}`
     )
-    wrapper(mod.exports, localRequire, mod, filePath, path.dirname(filePath))
+    wrapper(mod.exports, localRequire, mod, filePath, path.dirname(filePath), ...envValues)
     return mod.exports
   }
 
