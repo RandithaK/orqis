@@ -22,6 +22,7 @@ from typing import Any
 
 import httpx
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures"
@@ -83,11 +84,22 @@ def seed_configs_dir(target: Path) -> Path:
     return target
 
 
-def seed_models_dir(target: Path) -> Path:
+def _model_files_from_config(config_dir: Path) -> dict[str, str]:
+    models_yaml = config_dir / "models.yaml"
+    if not models_yaml.is_file():
+        return {}
+    data = yaml.safe_load(models_yaml.read_text(encoding="utf-8")) or {}
+    return {m["id"]: m["file"] for m in data.get("models", []) if isinstance(m, dict) and "id" in m and "file" in m}
+
+
+def seed_models_dir(target: Path, config_dir: Path | None = None) -> Path:
     """Populate ORQIS_MODELS_DIR with synthetic GGUFs for small & coding (leaving reasoning & assistant uninstalled)."""
     target.mkdir(parents=True, exist_ok=True)
-    write_synthetic_gguf(target / "Qwen3-1.7B-Q8_0.gguf", size_label="1.7B", block_count=28, padding=1024)
-    write_synthetic_gguf(target / "Qwen3-4B-Q4_K_M.gguf", size_label="4B", block_count=36, padding=2048)
+    files = _model_files_from_config(config_dir) if config_dir else {}
+    small_file = files.get("small", "small.gguf")
+    coding_file = files.get("coding", "coding.gguf")
+    write_synthetic_gguf(target / small_file, size_label="1.7B", block_count=28, padding=1024)
+    write_synthetic_gguf(target / coding_file, size_label="4B", block_count=36, padding=2048)
     return target
 
 
@@ -127,8 +139,13 @@ def launch_server(
     config_dir: Path | None = None,
     extra_env: dict[str, str] | None = None,
 ) -> OrqisServer:
-    cfg = config_dir or seed_configs_dir(tmp_path / "configs")
-    models = models_dir or seed_models_dir(tmp_path / "models")
+    if config_dir is None:
+        cfg = seed_configs_dir(tmp_path / "configs")
+    else:
+        cfg = config_dir
+        if not (cfg / "models.yaml").is_file():
+            seed_configs_dir(cfg)
+    models = models_dir or seed_models_dir(tmp_path / "models", cfg)
     data = data_dir or (tmp_path / "data")
     data.mkdir(parents=True, exist_ok=True)
 
