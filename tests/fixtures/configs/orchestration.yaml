@@ -1,0 +1,10 @@
+router: adaptive
+residency_policy: workflow
+preload: true
+allow_downgrade: false
+seed: null
+max_plan_steps: 6
+step_tool_rounds: 6
+step_max_tokens: 2048
+approvals: true
+reorder_steps: true

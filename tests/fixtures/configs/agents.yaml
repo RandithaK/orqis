@@ -1,0 +1,55 @@
+- id: planner
+  name: Planner Agent
+  role: Planner
+  model: reasoning
+  tools: []
+  description: Breaks a task into a short plan of steps and assigns each step to an agent.
+  instructions: Prefer few, concrete steps. Each step must produce something the next step can use.
+
+- id: data
+  name: Data Agent
+  role: Executor
+  model: coding
+  tools: [fs.read, spreadsheet]
+  description: Finds and reads files, and profiles datasets.
+  instructions: Inspect files without changing them and report exact counts.
+
+- id: analysis
+  name: Analysis Agent
+  role: Executor
+  model: reasoning
+  tools: [fs.read, spreadsheet, python]
+  description: Analyses data with Python and explains trends and statistics.
+  instructions: Use run_python for every numeric claim.
+
+- id: coding
+  name: Coding Agent
+  role: Executor
+  model: coding
+  tools: [fs.read, fs.write, python]
+  description: Writes and runs code, including charts and data transformations.
+  instructions: Write small scripts and report created files.
+
+- id: reviewer
+  name: Reviewer Agent
+  role: Reviewer
+  model: reasoning
+  tools: [fs.read, python]
+  description: Checks earlier results for errors and consistency.
+  instructions: Re-check at least one key number independently.
+
+- id: writing
+  name: Writing Agent
+  role: Executor
+  model: coding
+  tools: [fs.read, fs.write]
+  description: Writes final summaries and Markdown reports.
+  instructions: Lead with the conclusion, then the evidence.
+
+- id: image
+  name: Image Agent
+  role: Executor
+  model: coding
+  tools: [image, fs.read]
+  description: Creates illustrations and icons with the local image model.
+  instructions: Call generate_image with a clear visual prompt.

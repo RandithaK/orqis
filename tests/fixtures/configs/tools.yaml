@@ -1,0 +1,36 @@
+permissions:
+  browser: allow
+  desktop: allow
+  fs.read: allow
+  fs.write: ask
+  fs.delete: ask
+  python: allow
+  shell: ask
+  spreadsheet: allow
+  image: allow
+
+limits:
+  python_timeout_s: 120
+  shell_timeout_s: 30
+  max_output_chars: 12000
+  max_read_bytes: 5000000
+  max_tool_steps: 8
+  approval_timeout_s: 300
+
+sandbox_packages:
+  - numpy
+  - pandas==2.3.3
+  - matplotlib
+  - openpyxl
+
+shell_allowlist:
+  - dir
+  - type
+  - where
+  - tree
+  - findstr
+  - echo
+  - git
+  - nvidia-smi
+  - python
+  - pip

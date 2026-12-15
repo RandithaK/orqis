@@ -1,0 +1,8 @@
+{
+  "wake_phrase": "Hey Orquis",
+  "voice": 3,
+  "speed": 1.0,
+  "auto_memory": true,
+  "followup_seconds": 30,
+  "wake_threshold": 0.35
+}
