@@ -1,0 +1,39 @@
+[package]
+name = "orqis-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+default = []
+test-fakes = []
+
+[dependencies]
+orqis-protocol = { path = "../orqis-protocol" }
+orqis-platform = { path = "../orqis-platform" }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+rusqlite = { workspace = true }
+reqwest = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+subtle = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+base64 = { workspace = true }
+regex = { workspace = true }
+dirs = { workspace = true }
+sysinfo = { workspace = true }
+url = { workspace = true }
+png = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+futures-util = { workspace = true }
+bytes = { workspace = true }
+async-trait = { workspace = true }
+sherpa-onnx = { workspace = true }
