@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Deterministic generator for golden `.orqis/` fixtures (SQLite + JSON/JSONL).
 
 Generates:

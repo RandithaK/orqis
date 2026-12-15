@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Deterministic generator for synthetic GGUF v3 test fixtures (`small.gguf`, `big.gguf`)."""
 
 from __future__ import annotations
