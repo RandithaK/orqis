@@ -8,7 +8,6 @@ Supports running identically against:
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import socket
@@ -84,7 +83,7 @@ def seed_configs_dir(target: Path) -> Path:
     return target
 
 
-def seed_models_dir(target: Path, config_dir: Path) -> Path:
+def seed_models_dir(target: Path) -> Path:
     """Populate ORQIS_MODELS_DIR with synthetic GGUFs for small & coding (leaving reasoning & assistant uninstalled)."""
     target.mkdir(parents=True, exist_ok=True)
     write_synthetic_gguf(target / "Qwen3-1.7B-Q8_0.gguf", size_label="1.7B", block_count=28, padding=1024)
@@ -129,7 +128,7 @@ def launch_server(
     extra_env: dict[str, str] | None = None,
 ) -> OrqisServer:
     cfg = config_dir or seed_configs_dir(tmp_path / "configs")
-    models = models_dir or seed_models_dir(tmp_path / "models", cfg)
+    models = models_dir or seed_models_dir(tmp_path / "models")
     data = data_dir or (tmp_path / "data")
     data.mkdir(parents=True, exist_ok=True)
 

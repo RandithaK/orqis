@@ -99,7 +99,8 @@ def test_cors_allows_desktop_origins_and_preflight(server: OrqisServer, origin: 
         )
         assert preflight.status_code == 200
         assert preflight.headers.get("access-control-allow-origin") == origin
-        allow_headers = {h.strip().lower() for h in preflight.headers.get("access-control-allow-headers", "").split(",")}
+        raw_allow = preflight.headers.get("access-control-allow-headers", "")
+        allow_headers = {h.strip().lower() for h in raw_allow.split(",")}
         assert {"content-type", "x-orqis-client"} <= allow_headers
 
 

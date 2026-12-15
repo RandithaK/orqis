@@ -37,7 +37,8 @@ def test_system_and_settings_routes(api_client: httpx.Client) -> None:
     sys_r = api_client.get("/api/system")
     assert sys_r.status_code == 200
     sys_body = sys_r.json()
-    assert {"os", "cpu_name", "cpu_cores", "cpu_threads", "ram_total_gb", "gpu", "budgets", "sample_interval_s"} <= set(sys_body)
+    expected_sys = {"os", "cpu_name", "cpu_cores", "cpu_threads", "ram_total_gb", "gpu", "budgets", "sample_interval_s"}
+    assert expected_sys <= set(sys_body)
     assert sys_body["gpu"]["name"] == "Fake RTX"
 
     # GET /api/resources
@@ -49,7 +50,11 @@ def test_system_and_settings_routes(api_client: httpx.Client) -> None:
     # GET /api/settings
     st_r = api_client.get("/api/settings")
     assert st_r.status_code == 200
-    assert {"vram_budget_gb", "vram_ceiling_gb", "ram_budget_gb", "threads", "batch_size", "gpu_layers", "flash_attn", "provider"} <= set(st_r.json())
+    expected_st = {
+        "vram_budget_gb", "vram_ceiling_gb", "ram_budget_gb",
+        "threads", "batch_size", "gpu_layers", "flash_attn", "provider",
+    }
+    assert expected_st <= set(st_r.json())
 
     # PUT /api/settings (200 vs 422)
     assert api_client.put("/api/settings", json={"threads": 0}).status_code == 422
@@ -73,7 +78,11 @@ def test_models_catalog_downloads_and_storage_routes(
     # GET /api/runtime
     rt = api_client.get("/api/runtime")
     assert rt.status_code == 200
-    assert {"provider", "available", "detail", "version", "build", "kv_cache_type", "vram_overhead_gb", "default_gpu_layers"} <= set(rt.json())
+    expected_rt = {
+        "provider", "available", "detail", "version", "build",
+        "kv_cache_type", "vram_overhead_gb", "default_gpu_layers",
+    }
+    assert expected_rt <= set(rt.json())
 
     # GET /api/models
     models_r = api_client.get("/api/models")
@@ -186,7 +195,8 @@ def test_chat_conversations_and_projects_routes(api_client: httpx.Client, tmp_pa
     assert api_client.post("/api/chat", json={"text": "hi", "conversation_id": "conv_nope"}).status_code == 404
     assert api_client.post("/api/chat", json={"text": "hi", "project_id": "proj_nope"}).status_code == 404
     # Ensure reasoning is uninstalled (or pick uninstalled) -> 400
-    uninstalled = next((m["id"] for m in api_client.get("/api/models").json()["models"] if not m["installed"]), None)
+    models_list = api_client.get("/api/models").json()["models"]
+    uninstalled = next((m["id"] for m in models_list if not m["installed"]), None)
     if uninstalled:
         assert api_client.post("/api/chat", json={"text": "hi", "model": uninstalled}).status_code == 400
 
@@ -228,7 +238,10 @@ def test_runs_agents_orchestration_and_routing_routes(api_client: httpx.Client) 
     run_id = started.json()["run_id"]
 
     # Wait until planner produces checkpoint step s2 and pauses in 'awaiting'.
-    _poll(lambda: api_client.get(f"/api/runs/{run_id}").json().get("status") == "awaiting", desc="run awaiting checkpoint")
+    _poll(
+        lambda: api_client.get(f"/api/runs/{run_id}").json().get("status") == "awaiting",
+        desc="run awaiting checkpoint",
+    )
     assert api_client.get("/api/runs/active").json()["run"]["id"] == run_id
     assert api_client.get("/api/runs/run_nope").status_code == 404
 
@@ -239,7 +252,10 @@ def test_runs_agents_orchestration_and_routing_routes(api_client: httpx.Client) 
 
     assert api_client.post("/api/runs/run_nope/retry").status_code == 404
     assert api_client.post(f"/api/runs/{run_id}/retry").status_code == 202
-    _poll(lambda: api_client.get(f"/api/runs/{run_id}").json().get("status") == "awaiting", desc="retried run awaiting")
+    _poll(
+        lambda: api_client.get(f"/api/runs/{run_id}").json().get("status") == "awaiting",
+        desc="retried run awaiting",
+    )
 
     assert api_client.post(f"/api/runs/{run_id}/steps/s2/checkpoint", json={}).status_code == 422
     assert api_client.post(f"/api/runs/{run_id}/steps/nope/checkpoint", json={"approve": True}).status_code == 404
@@ -272,7 +288,10 @@ def test_runs_agents_orchestration_and_routing_routes(api_client: httpx.Client) 
     assert api_client.put("/api/orchestration", json={"router": "magic"}).status_code == 400
     assert api_client.put("/api/orchestration", json={"residency_policy": "magic"}).status_code == 400
     assert api_client.put("/api/orchestration", json={"preload": [1]}).status_code == 422
-    orch_upd = api_client.put("/api/orchestration", json={"router": "adaptive", "residency_policy": "workflow", "preload": False})
+    orch_upd = api_client.put(
+        "/api/orchestration",
+        json={"router": "adaptive", "residency_policy": "workflow", "preload": False},
+    )
     assert orch_upd.status_code == 200 and orch_upd.json()["router"] == "adaptive"
 
     assert api_client.get("/api/routing/stats").status_code == 200
@@ -313,7 +332,10 @@ def test_tools_and_approvals_routes(api_client: httpx.Client, tmp_path: Path) ->
     assert sb.status_code == 202 and sb.json() == {"status": "started"}
 
     assert api_client.post("/api/tools/run", json={}).status_code == 422
-    w1 = api_client.post("/api/tools/run", json={"name": "write_file", "args": {"path": "note.txt", "content": "v1"}})
+    w1 = api_client.post(
+        "/api/tools/run",
+        json={"name": "write_file", "args": {"path": "note.txt", "content": "v1"}},
+    )
     assert w1.status_code == 200 and w1.json()["status"] == "ok"
     w2 = api_client.post("/api/tools/run", json={"name": "write_file", "args": {"path": "note.txt", "content": "v2"}})
     assert w2.status_code == 200 and w2.json()["snapshot"]
@@ -358,8 +380,13 @@ def test_images_routes(api_client: httpx.Client) -> None:
     assert api_client.post("/api/images/generate", json={"prompt": "x", "model": "nope"}).status_code == 404
     gen = api_client.post("/api/images/generate", json={"prompt": "A Fox", "seed": 5})
     assert gen.status_code == 202
-    _poll(lambda: api_client.get("/api/images").json()["active"] is None and len(api_client.get("/api/images/gallery").json()["images"]) >= 1,
-          desc="image generate completion")
+    _poll(
+        lambda: (
+            api_client.get("/api/images").json()["active"] is None
+            and len(api_client.get("/api/images/gallery").json()["images"]) >= 1
+        ),
+        desc="image generate completion",
+    )
 
     assert api_client.post("/api/images/chat", json={"text": ""}).status_code == 422
     assert api_client.post("/api/images/chat", json={"text": "fox", "model": "nope"}).status_code == 404
@@ -395,7 +422,10 @@ def test_assistant_routes(api_client: httpx.Client) -> None:
 
     # Setup + cancel
     assert api_client.post("/api/assistant/setup").status_code == 202
-    _poll(lambda: api_client.get("/api/assistant/status").json()["setup"]["state"] == "done", desc="assistant setup done")
+    _poll(
+        lambda: api_client.get("/api/assistant/status").json()["setup"]["state"] == "done",
+        desc="assistant setup done",
+    )
     assert api_client.post("/api/assistant/setup/cancel").status_code == 200
 
     # Start, listen (409 without voice WS), turn, interrupt, stop, voice preview

@@ -58,7 +58,8 @@ def test_eventbus_live_delivery_over_ws(server: OrqisServer, api_client: httpx.C
         assert api_client.put("/api/settings", json={"threads": 4}).status_code == 200
         assert api_client.post("/api/projects", json={"name": "WS Project"}).status_code == 201
         assert api_client.put("/api/tools/groups/shell", json={"permission": "deny"}).status_code == 200
-        assert api_client.post("/api/tools/run", json={"name": "list_directory", "args": {"path": "."}}).status_code == 200
+        r_tool = api_client.post("/api/tools/run", json={"name": "list_directory", "args": {"path": "."}})
+        assert r_tool.status_code == 200
         assert api_client.post("/api/agents", json={"name": "WS Agent"}).status_code == 201
         assert api_client.put("/api/models/coding/config", json={"ctx": 4096}).status_code == 200
         assert api_client.post("/api/models/small/load").status_code == 200
@@ -83,7 +84,10 @@ def test_eventbus_live_delivery_over_ws(server: OrqisServer, api_client: httpx.C
 
         # Run events (approvals=False so it completes automatically)
         assert api_client.post("/api/runs", json={"prompt": "Analyze", "approvals": False}).status_code == 202
-        _collect_ws_events(ws, {"run.created", "run.planned", "route.decided", "step.status", "step.delta", "run.done"})
+        _collect_ws_events(
+            ws,
+            {"run.created", "run.planned", "route.decided", "step.status", "step.delta", "run.done"},
+        )
 
         # Image events
         assert api_client.post("/api/images/setup").status_code == 202
@@ -128,7 +132,10 @@ def test_sqlite_wal_schema_and_foreign_keys_cascade(server: OrqisServer, api_cli
     chat = api_client.post("/api/chat", json={"text": "Cascade check", "model": "small"}).json()
     cid = chat["conversation_id"]
     uid = chat["user_message_id"]
-    _poll(lambda: api_client.get(f"/api/conversations/{cid}").json()["messages"][-1]["status"] != "streaming", desc="chat done")
+    _poll(
+        lambda: api_client.get(f"/api/conversations/{cid}").json()["messages"][-1]["status"] != "streaming",
+        desc="chat done",
+    )
 
     with sqlite3.connect(db_path) as conn:
         conn.execute(
@@ -208,7 +215,10 @@ def test_pre_m4_migration_and_startup_crash_recovery(server_factory, tmp_path: P
             );
             """
         )
-        conn.execute("INSERT INTO conversations VALUES ('conv_crash', 'Crashed Task', 'task', NULL, ?, ?)", (now, now))
+        conn.execute(
+            "INSERT INTO conversations VALUES ('conv_crash', 'Crashed Task', 'task', NULL, ?, ?)",
+            (now, now),
+        )
         conn.execute(
             "INSERT INTO messages (id, conversation_id, role, content, status, created_at) "
             "VALUES ('msg_stream', 'conv_crash', 'assistant', 'partial...', 'streaming', ?)",
@@ -223,8 +233,14 @@ def test_pre_m4_migration_and_startup_crash_recovery(server_factory, tmp_path: P
             "status": "running",
             "approvals": False,
             "steps": [
-                {"id": "s1", "title": "Step 1", "short": "Step 1", "agent": "data", "instructions": "x", "status": "done"},
-                {"id": "s2", "title": "Step 2", "short": "Step 2", "agent": "writing", "instructions": "y", "status": "running"},
+                {
+                    "id": "s1", "title": "Step 1", "short": "Step 1",
+                    "agent": "data", "instructions": "x", "status": "done",
+                },
+                {
+                    "id": "s2", "title": "Step 2", "short": "Step 2",
+                    "agent": "writing", "instructions": "y", "status": "running",
+                },
             ],
             "created_at": now,
             "updated_at": now,
@@ -238,7 +254,10 @@ def test_pre_m4_migration_and_startup_crash_recovery(server_factory, tmp_path: P
             "status": "awaiting",
             "approvals": True,
             "steps": [
-                {"id": "s1", "title": "Step 1", "short": "Step 1", "agent": "writing", "instructions": "z", "status": "awaiting"},
+                {
+                    "id": "s1", "title": "Step 1", "short": "Step 1",
+                    "agent": "writing", "instructions": "z", "status": "awaiting",
+                },
             ],
             "created_at": now,
             "updated_at": now,
@@ -294,9 +313,15 @@ def test_bidirectional_orqis_write_restart_roundtrip(server_factory, tmp_path: P
 
     srv1 = server_factory(data_dir=data, models_dir=models, config_dir=configs)
     with srv1.client() as c1:
-        assert c1.put("/api/settings", json={"threads": 6, "batch_size": 512, "gpu_layers": 20}).status_code == 200
+        assert c1.put(
+            "/api/settings",
+            json={"threads": 6, "batch_size": 512, "gpu_layers": 20},
+        ).status_code == 200
         assert c1.post("/api/agents", json={"name": "Persisted Agent", "description": "Saved"}).status_code == 201
-        assert c1.put("/api/orchestration", json={"router": "adaptive", "residency_policy": "workflow", "preload": False}).status_code == 200
+        assert c1.put(
+            "/api/orchestration",
+            json={"router": "adaptive", "residency_policy": "workflow", "preload": False},
+        ).status_code == 200
         assert c1.put("/api/models/coding/config", json={"ctx": 4096}).status_code == 200
         assert c1.post("/api/models/small/profile").status_code == 202
         _poll(
@@ -306,15 +331,29 @@ def test_bidirectional_orqis_write_restart_roundtrip(server_factory, tmp_path: P
         assert c1.put("/api/tools/groups/shell", json={"permission": "deny"}).status_code == 200
         assert c1.put("/api/assistant/settings", json={"speed": 1.2}).status_code == 200
         proj = c1.post("/api/projects", json={"name": "Persisted Proj"}).json()
-        chat = c1.post("/api/chat", json={"text": "Persist me", "model": "small", "project_id": proj["id"]}).json()
-        _poll(lambda: c1.get(f"/api/conversations/{chat['conversation_id']}").json()["messages"][-1]["status"] != "streaming", desc="chat saved")
+        chat = c1.post(
+            "/api/chat",
+            json={"text": "Persist me", "model": "small", "project_id": proj["id"]},
+        ).json()
+        _poll(
+            lambda: (
+                c1.get(f"/api/conversations/{chat['conversation_id']}").json()["messages"][-1]["status"]
+                != "streaming"
+            ),
+            desc="chat saved",
+        )
 
         assert c1.post("/api/images/setup").status_code == 202
         assert c1.post("/api/images/models/sd-turbo/download").status_code == 202
         _poll(lambda: c1.get("/api/images").json()["ready"] is True, desc="image model ready")
         assert c1.post("/api/images/generate", json={"prompt": "persisted fox", "seed": 42}).status_code == 202
-        _poll(lambda: c1.get("/api/images").json()["active"] is None and len(c1.get("/api/images/gallery").json()["images"]) >= 1,
-              desc="gallery written")
+        _poll(
+            lambda: (
+                c1.get("/api/images").json()["active"] is None
+                and len(c1.get("/api/images/gallery").json()["images"]) >= 1
+            ),
+            desc="gallery written",
+        )
     srv1.stop()
 
     # Verify JSON/JSONL files written on disk.
@@ -367,7 +406,12 @@ def test_seeded_orqis_data_read_roundtrip(server_factory, tmp_path: Path) -> Non
     )
     (data / "routing_stats.json").write_text(
         json.dumps({
-            "models": {"small": {"gen_tps": 80.0, "gen_n": 3, "prefill_tps": 1200.0, "prefill_n": 3, "load_s": 0.4, "load_n": 2}},
+            "models": {
+                "small": {
+                    "gen_tps": 80.0, "gen_n": 3, "prefill_tps": 1200.0,
+                    "prefill_n": 3, "load_s": 0.4, "load_n": 2,
+                },
+            },
             "agents": {"data": {"prompt_tokens": 100, "completion_tokens": 40, "n": 2}},
         }),
         encoding="utf-8",
@@ -417,17 +461,73 @@ def test_seeded_orqis_data_read_roundtrip(server_factory, tmp_path: Path) -> Non
     with sqlite3.connect(data / "orqis.db") as conn:
         conn.executescript(
             """
-            CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'chat', project TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL);
-            CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, role TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', reasoning TEXT NOT NULL DEFAULT '', model_id TEXT, route_reason TEXT, status TEXT NOT NULL DEFAULT 'complete', error TEXT, stats TEXT, attachments TEXT, created_at REAL NOT NULL, tool_calls TEXT);
-            CREATE TABLE runs (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL);
-            CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT, description TEXT NOT NULL DEFAULT '', instructions TEXT NOT NULL DEFAULT '', memory TEXT NOT NULL DEFAULT '[]', created_at REAL NOT NULL, updated_at REAL NOT NULL);
-            CREATE TABLE assistant_memories (key TEXT PRIMARY KEY, text TEXT NOT NULL, source_message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, updated_at REAL NOT NULL);
+            CREATE TABLE conversations (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'chat',
+                project TEXT,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            CREATE TABLE messages (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '',
+                reasoning TEXT NOT NULL DEFAULT '',
+                model_id TEXT,
+                route_reason TEXT,
+                status TEXT NOT NULL DEFAULT 'complete',
+                error TEXT,
+                stats TEXT,
+                attachments TEXT,
+                created_at REAL NOT NULL,
+                tool_calls TEXT
+            );
+            CREATE TABLE runs (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                message_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                data TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            CREATE TABLE projects (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                folder TEXT,
+                description TEXT NOT NULL DEFAULT '',
+                instructions TEXT NOT NULL DEFAULT '',
+                memory TEXT NOT NULL DEFAULT '[]',
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            CREATE TABLE assistant_memories (
+                key TEXT PRIMARY KEY,
+                text TEXT NOT NULL,
+                source_message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                updated_at REAL NOT NULL
+            );
             """
         )
-        conn.execute("INSERT INTO projects VALUES ('proj_seed', 'Seeded Project', NULL, 'desc', '', '[\"fact\"]', ?, ?)", (now, now))
-        conn.execute("INSERT INTO conversations VALUES ('conv_seed', 'Seeded Chat', 'assistant', 'proj_seed', ?, ?)", (now, now))
-        conn.execute("INSERT INTO messages (id, conversation_id, role, content, status, created_at) VALUES ('msg_seed', 'conv_seed', 'user', 'I prefer concise answers', 'complete', ?)", (now,))
-        conn.execute("INSERT INTO assistant_memories VALUES ('style', 'Concise answers', 'msg_seed', ?)", (now,))
+        conn.execute(
+            "INSERT INTO projects VALUES ('proj_seed', 'Seeded Project', NULL, 'desc', '', '[\"fact\"]', ?, ?)",
+            (now, now),
+        )
+        conn.execute(
+            "INSERT INTO conversations VALUES ('conv_seed', 'Seeded Chat', 'assistant', 'proj_seed', ?, ?)",
+            (now, now),
+        )
+        conn.execute(
+            "INSERT INTO messages (id, conversation_id, role, content, status, created_at) "
+            "VALUES ('msg_seed', 'conv_seed', 'user', 'I prefer concise answers', 'complete', ?)",
+            (now,),
+        )
+        conn.execute(
+            "INSERT INTO assistant_memories VALUES ('style', 'Concise answers', 'msg_seed', ?)",
+            (now,),
+        )
         conn.commit()
 
     srv = server_factory(data_dir=data)
