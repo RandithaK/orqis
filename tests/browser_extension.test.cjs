@@ -168,7 +168,7 @@ function createExtensionHarness(options = {}) {
         },
         set: async items => {
           for (const [key, value] of Object.entries(items)) {
-            storage.set(key, value)
+            storage.set(key, structuredClone(value))
           }
         },
         remove: async keys => {
@@ -194,26 +194,27 @@ function createExtensionHarness(options = {}) {
           incognito: false,
         }
         tabs.set(tab.id, tab)
-        createdTabs.push({ ...createProps })
+        createdTabs.push(structuredClone(createProps))
         return { ...tab }
       },
       query: async () => [...tabs.values()].map(t => ({ ...t })),
       update: async (tabId, props) => {
         const existing = tabs.get(tabId)
         if (!existing) throw new Error(`No tab with id: ${tabId}`)
-        Object.assign(existing, props)
-        updatedTabs.push({ tabId, props: { ...props } })
+        Object.assign(existing, structuredClone(props))
+        updatedTabs.push({ tabId, props: structuredClone(props) })
         return { ...existing }
       },
     },
     windows: {
       update: async (windowId, props) => {
-        updatedWindows.push({ windowId, props: { ...props } })
-        return { id: windowId, ...props }
+        const cloned = structuredClone(props)
+        updatedWindows.push({ windowId, props: cloned })
+        return { id: windowId, ...cloned }
       },
     },
     alarms: {
-      create: (name, info) => alarmsCreated.push({ name, info }),
+      create: (name, info) => alarmsCreated.push({ name, info: structuredClone(info) }),
       onAlarm: {
         addListener: fn => alarmListeners.push(fn),
       },
@@ -233,7 +234,8 @@ function createExtensionHarness(options = {}) {
         detachedCalls.push(tabId)
       },
       sendCommand: async ({ tabId }, method, params = {}) => {
-        debuggerCalls.push({ tabId, method, params })
+        const clonedParams = structuredClone(params)
+        debuggerCalls.push({ tabId, method, params: clonedParams })
         if (method === 'Page.enable' || method === 'Accessibility.enable' || method === 'DOM.enable') {
           return {}
         }
@@ -332,7 +334,7 @@ function createExtensionHarness(options = {}) {
           let responded = false
           const ret = listener(message, {}, response => {
             responded = true
-            resolve(response)
+            resolve(structuredClone(response))
           })
           if (ret === true || responded) return
         }
