@@ -13,7 +13,7 @@ from typing import Any
 import httpx
 from websockets.sync.client import connect as ws_connect
 
-from tests.contract.conftest import FIXTURES_DIR, OrqisServer
+from tests.contract.conftest import FIXTURES_DIR, OrqisServer, seed_configs_dir, seed_models_dir
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
 
@@ -308,8 +308,8 @@ def test_pre_m4_migration_and_startup_crash_recovery(server_factory, tmp_path: P
 
 def test_bidirectional_orqis_write_restart_roundtrip(server_factory, tmp_path: Path) -> None:
     data = tmp_path / "rt_data"
-    models = tmp_path / "rt_models"
-    configs = tmp_path / "rt_configs"
+    configs = seed_configs_dir(tmp_path / "rt_configs")
+    models = seed_models_dir(tmp_path / "rt_models", configs)
 
     srv1 = server_factory(data_dir=data, models_dir=models, config_dir=configs)
     with srv1.client() as c1:

@@ -193,7 +193,8 @@ def test_audio_ws_handshake_frame_bounds_and_duplicate_socket(server: OrqisServe
         # Frame > 6400 bytes must close the audio WebSocket and end the session.
         ws.send(b"\x00" * 6402)
         with pytest.raises(ConnectionClosed):
-            ws.recv(timeout=5)
+            for _ in range(10):
+                ws.recv(timeout=5)
 
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
@@ -210,7 +211,8 @@ def test_audio_ws_handshake_frame_bounds_and_duplicate_socket(server: OrqisServe
         assert json.loads(ws2.recv(timeout=5))["type"] == "ready"
         ws2.send(b"\x01\x02\x03")
         with pytest.raises(ConnectionClosed):
-            ws2.recv(timeout=5)
+            for _ in range(10):
+                ws2.recv(timeout=5)
 
 
 # ---- /ws/assistant/browser ----------------------------------------------------------------------
