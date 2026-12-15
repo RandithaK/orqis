@@ -126,7 +126,7 @@ class FakeGpu:
 class FakeProvider(InferenceProvider):
     """Deterministic inference provider matching SPEC §3.3 FakeProvider."""
 
-    name = "fake"
+    name = "Ollama"
 
     def __init__(self) -> None:
         self.loaded: dict[str, LoadOptions] = {}
