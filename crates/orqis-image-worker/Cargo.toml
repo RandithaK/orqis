@@ -1,0 +1,21 @@
+[package]
+name = "orqis-image-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "orqis-image-worker"
+path = "src/main.rs"
+
+[dependencies]
+orqis-protocol = { path = "../orqis-protocol" }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ort = { workspace = true }
+tokenizers = { workspace = true }
+ndarray = { workspace = true }
+png = { workspace = true }
+rand = { workspace = true }
