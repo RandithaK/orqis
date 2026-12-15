@@ -339,6 +339,11 @@ function createStoreHarness() {
 test('connection store enters live mode on hello, hydrates stores, and routes EventBus frames', async () => {
   const h = createStoreHarness()
   h.setupDefaultRoutes()
+  h.mockRoute('GET', '/api/settings', {
+    vram_budget_gb: 7.4, vram_ceiling_gb: 7.4, ram_budget_gb: 28.0,
+    threads: 8, batch_size: 512, gpu_layers: 99, flash_attn: true,
+    provider: 'llama_cpp', restart_required: false, customised: []
+  })
 
   const { startEngineConnection, useConnection, isLive } = h.loadModule('store/connection.ts')
   const { useApp } = h.loadModule('store/app.ts')
@@ -659,7 +664,8 @@ test('models store handles refresh, load/unload, configure, import, download, an
 
   await useModels.getState().refresh()
   await useModels.getState().refreshCatalog()
-  assert.equal(liveModelLabel(useModels.getState().models[0]), 'Qwen3 1.7B (1.7B)')
+  assert.equal(liveModelLabel(useModels.getState().models[0]), 'Qwen3 1.7B')
+  assert.equal(liveModelLabel({ name: 'Qwen3 Mini', params: '1.7B' }), 'Qwen3 Mini (1.7B)')
 
   h.mockRoute('POST', '/api/models/small/load', { load_s: 1.4 })
   await useModels.getState().load('small')
