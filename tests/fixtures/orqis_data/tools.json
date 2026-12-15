@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "browser": "allow",
+    "desktop": "allow",
+    "fs.read": "allow",
+    "fs.write": "ask",
+    "fs.delete": "ask",
+    "python": "allow",
+    "shell": "ask",
+    "spreadsheet": "allow",
+    "image": "allow"
+  },
+  "enabled": {
+    "browser": true,
+    "desktop": true,
+    "fs.read": true,
+    "fs.write": true,
+    "fs.delete": true,
+    "python": true,
+    "shell": false,
+    "spreadsheet": true,
+    "image": true
+  },
+  "roots": [
+    {
+      "path": "/workspace/sales",
+      "mode": "readwrite"
+    }
+  ],
+  "snapshot": true
+}

@@ -1,0 +1,23 @@
+{
+  "coding": {
+    "model": "coding",
+    "tools": [
+      "fs.read",
+      "fs.write",
+      "python"
+    ],
+    "active": true
+  },
+  "custom-analyst": {
+    "name": "Custom SQL Analyst",
+    "role": "Custom",
+    "model": "reasoning",
+    "tools": [
+      "fs.read",
+      "spreadsheet"
+    ],
+    "description": "Analyses tabular exports and SQL schemas.",
+    "instructions": "Always report row counts before summarising.",
+    "active": true
+  }
+}
