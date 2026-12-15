@@ -350,6 +350,7 @@ function createExtensionHarness(options = {}) {
       await flushMicrotasks()
     },
     fireDebuggerDetach(tabId) {
+      attachedTabs.delete(tabId)
       for (const fn of detachListeners) fn({ tabId })
     },
     fireDebuggerEvent(tabId, method, params = {}) {
@@ -375,6 +376,13 @@ function createExtensionHarness(options = {}) {
 }
 
 function makeInspectFixture(tabId = 1, extra = {}) {
+  const {
+    tabs: extraTabs = [],
+    axNodesByTab = {},
+    domNodesByTab = {},
+    boxModelsByTab = {},
+    ...restExtra
+  } = extra
   const axNodes = [
     { ignored: true, role: { value: 'generic' }, name: { value: 'Hidden' } },
     { role: { value: 'StaticText' }, name: { value: 'Welcome to Orqis' } },
@@ -394,14 +402,14 @@ function makeInspectFixture(tabId = 1, extra = {}) {
     13: [100, 200, 180, 200, 180, 240, 100, 240],
   }
   return {
+    ...restExtra,
     tabs: [
       { id: tabId, windowId: 7, title: 'Example App', url: 'https://example.com/login', active: true, incognito: false },
-      ...(extra.tabs || []),
+      ...extraTabs,
     ],
-    axNodesByTab: { [tabId]: axNodes, ...(extra.axNodesByTab || {}) },
-    domNodesByTab: { [tabId]: domNodes, ...(extra.domNodesByTab || {}) },
-    boxModelsByTab: { [tabId]: boxModels, ...(extra.boxModelsByTab || {}) },
-    ...extra,
+    axNodesByTab: { [tabId]: axNodes, ...axNodesByTab },
+    domNodesByTab: { [tabId]: domNodes, ...domNodesByTab },
+    boxModelsByTab: { [tabId]: boxModels, ...boxModelsByTab },
   }
 }
 
@@ -900,5 +908,10 @@ describe('apps/browser-extension/background.js', () => {
       element_id: '1',
     })
     assert.equal(afterDetach.error, 'Page observation is stale; inspect again')
+
+    // Subsequent inspect re-attaches the debugger cleanly
+    const obs7 = (await h.sendRpc(ws, { id: 'i7', op: 'inspect', tab_id: 1 })).result
+    assert.ok(obs7.snapshot_id)
+    assert.ok(h.attachedTabs.has(1))
   })
 })
