@@ -14,6 +14,7 @@ import json
 import os
 import struct
 import sys
+import time
 import zlib
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -21,15 +22,21 @@ from typing import Any
 
 import httpx
 import uvicorn
-
-from apps.api.main import create_app
 from orqis_core.assistant.runtime import ASR_FILES, ASR_FOLDER
 from orqis_core.assistant.speech_worker import ASR_MODEL, TTS_RULES
 from orqis_core.config import load_hardware_config
 from orqis_core.engine import Engine
-from orqis_core.inference.base_provider import ChatChunk, ChatParams, InferenceProvider, LoadOptions, ProviderError
+from orqis_core.inference.base_provider import (
+    ChatChunk,
+    ChatParams,
+    InferenceProvider,
+    LoadOptions,
+    ProviderError,
+)
 from orqis_core.models.registry import ModelRecord
 from orqis_core.resources.monitor import GpuInfo, GpuReading, ResourceMonitor
+
+from apps.api.main import create_app
 
 
 def _make_minimal_wav() -> bytes:
@@ -181,7 +188,13 @@ class FakeProvider(InferenceProvider):
             yield ChatChunk(
                 done=True,
                 finish_reason="stop",
-                stats={"ttft_ms": 12.0, "tok_s": 50.0, "prompt_tok_s": 900.0, "completion_tokens": 3, "prompt_tokens": 12},
+                stats={
+                    "ttft_ms": 12.0,
+                    "tok_s": 50.0,
+                    "prompt_tok_s": 900.0,
+                    "completion_tokens": 3,
+                    "prompt_tokens": 12,
+                },
             )
             return
 
@@ -219,7 +232,13 @@ class FakeProvider(InferenceProvider):
             yield ChatChunk(
                 done=True,
                 finish_reason="stop",
-                stats={"ttft_ms": 12.0, "tok_s": 50.0, "prompt_tok_s": 900.0, "completion_tokens": 20, "prompt_tokens": 20},
+                stats={
+                    "ttft_ms": 12.0,
+                    "tok_s": 50.0,
+                    "prompt_tok_s": 900.0,
+                    "completion_tokens": 20,
+                    "prompt_tokens": 20,
+                },
             )
             return
 
@@ -232,7 +251,13 @@ class FakeProvider(InferenceProvider):
         yield ChatChunk(
             done=True,
             finish_reason="stop",
-            stats={"ttft_ms": 12.0, "tok_s": 50.0, "prompt_tok_s": 900.0, "completion_tokens": 2, "prompt_tokens": 10},
+            stats={
+                "ttft_ms": 12.0,
+                "tok_s": 50.0,
+                "prompt_tok_s": 900.0,
+                "completion_tokens": 2,
+                "prompt_tokens": 10,
+            },
         )
 
     async def shutdown(self) -> None:
@@ -264,7 +289,8 @@ def _install_offline_fakes(eng: Engine) -> None:
     def hf_handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if "/api/models/" in path:
-            return httpx.Response(200, json=[{"type": "file", "path": p, "size": len(b)} for p, b in hf_files.items()])
+            entries = [{"type": "file", "path": p, "size": len(b)} for p, b in hf_files.items()]
+            return httpx.Response(200, json=entries)
         if "/resolve/" in path:
             rel = path.split("/resolve/")[1].split("/", 1)[1]
             data = hf_files.get(rel, b"data")
@@ -340,8 +366,6 @@ def _install_offline_fakes(eng: Engine) -> None:
 
 def _run_fake_image_worker() -> None:
     """In-file fake image worker speaking the JSON-lines protocol."""
-    import time
-
     delay = float(os.environ.get("FAKE_IMAGE_DELAY", "0"))
     loaded: str | None = None
 
