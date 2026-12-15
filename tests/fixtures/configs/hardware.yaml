@@ -1,0 +1,5 @@
+gpu_index: 0
+vram_budget_gb: 8.0
+ram_budget_gb: 32.0
+sample_interval_s: 1.0
+history_len: 90

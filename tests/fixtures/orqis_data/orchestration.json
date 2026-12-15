@@ -1,0 +1,6 @@
+{
+  "router": "adaptive",
+  "residency_policy": "workflow",
+  "preload": true,
+  "approvals": true
+}

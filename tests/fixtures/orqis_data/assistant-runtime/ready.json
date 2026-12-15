@@ -1,0 +1,12 @@
+{
+  "python": "3.12.10",
+  "packages": [
+    "sherpa-onnx==2.0.3",
+    "sentencepiece==0.2.1",
+    "numpy==2.2.6",
+    "pywinauto==0.6.9",
+    "Pillow==12.0.0"
+  ],
+  "asr_model": "small.en",
+  "tts_rules": "english-tn/english_tn.fst"
+}
