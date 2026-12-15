@@ -13,9 +13,9 @@ concurrency:
 
 jobs:
   engine:
-    name: Engine / ${{ matrix.os }} / Python ${{ matrix.python }}
+    name: Engine / ${{ matrix.os }} / Python ${{ matrix.python }}${{ matrix.os == 'macos-latest' && ' + Node 22' || '' }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +39,22 @@ jobs:
         run: python -m pytest -q
       - if: runner.os != 'Windows'
         run: python -m pytest -q -k "not win.ini"
+      - if: runner.os == 'macOS'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - if: runner.os == 'macOS'
+        run: npm --prefix apps/desktop ci
+      - if: runner.os == 'macOS'
+        run: npm --prefix apps/desktop run typecheck
+      - if: runner.os == 'macOS'
+        run: npm --prefix apps/desktop test
+      - if: runner.os == 'macOS'
+        run: node --test tests/browser_extension.test.cjs
+      - if: runner.os == 'macOS'
+        run: node --test tests/frontend_stores.test.cjs
 
   desktop:
     name: Desktop & Extension / ${{ matrix.os }} / Node 22
@@ -47,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
