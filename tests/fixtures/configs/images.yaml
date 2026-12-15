@@ -31,6 +31,54 @@ models:
     license: Stability AI Community License
     license_url: https://huggingface.co/stabilityai/sd-turbo/blob/main/LICENSE.md
 
+  - id: realistic-vision-hyper
+    name: Realistic Vision 6 Hyper
+    publisher: SG161222 · ByteDance Hyper-SD
+    description: Photorealistic people, portraits and scenes in 4 steps.
+    repo: Heliosoph/realistic-vision-hyper-onnx
+    revision: 0bf80db521bcb87135592884d0debc87e3df51cd
+    include: [model_index.json, scheduler/, tokenizer/, text_encoder/, unet/, vae_decoder/]
+    architecture: sd
+    size_gb: 3.9
+    vram_gb: 6.8
+    width: 512
+    height: 512
+    steps: 4
+    max_steps: 8
+    guidance: 0.0
+    sampler: euler
+    timestep_spacing: trailing
+    cpu_text_encoders: true
+    fp16: false
+    tags: [photoreal, portraits]
+    content_note: Less filtered than the other models; can produce adult content.
+    license: CreativeML OpenRAIL-M (Realistic Vision); Hyper-SD by ByteDance
+    license_url: https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE
+
+  - id: dreamshaper-hyper
+    name: DreamShaper 8 Hyper
+    publisher: Lykon · ByteDance Hyper-SD
+    description: Versatile illustration, fantasy and concept art in 4 steps.
+    repo: Heliosoph/dreamshaper-hyper-onnx
+    revision: 2c2046ee5e49ff3ce1f787ee51be2a6154b8bad1
+    include: [model_index.json, scheduler/, tokenizer/, text_encoder/, unet/, vae_decoder/]
+    architecture: sd
+    size_gb: 3.9
+    vram_gb: 6.8
+    width: 512
+    height: 512
+    steps: 4
+    max_steps: 8
+    guidance: 0.0
+    sampler: euler
+    timestep_spacing: trailing
+    cpu_text_encoders: true
+    fp16: false
+    tags: [illustration, fantasy, concept art]
+    content_note: ""
+    license: DreamShaper licence (see the model page); Hyper-SD by ByteDance
+    license_url: https://huggingface.co/Lykon/DreamShaper
+
   - id: dreamshaper-xl
     name: DreamShaper XL
     publisher: Lykon
