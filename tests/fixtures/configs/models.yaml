@@ -17,7 +17,7 @@ runtime:
 models:
   - id: small
     name: Qwen3 1.7B
-    file: small.gguf
+    file: Qwen3-1.7B-Q8_0.gguf
     source:
       repo: Qwen/Qwen3-1.7B-GGUF
       file: Qwen3-1.7B-Q8_0.gguf
@@ -26,7 +26,7 @@ models:
 
   - id: coding
     name: Qwen3 4B
-    file: coding.gguf
+    file: Qwen3-4B-Q4_K_M.gguf
     source:
       repo: Qwen/Qwen3-4B-GGUF
       file: Qwen3-4B-Q4_K_M.gguf
@@ -35,7 +35,7 @@ models:
 
   - id: reasoning
     name: Qwen3 8B
-    file: big.gguf
+    file: Qwen3-8B-Q4_K_M.gguf
     source:
       repo: Qwen/Qwen3-8B-GGUF
       file: Qwen3-8B-Q4_K_M.gguf
