@@ -1,0 +1,54 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/orqis-protocol",
+    "crates/orqis-platform",
+    "crates/orqis-core",
+    "crates/orqis-image-worker",
+    "crates/orqis-server",
+    "crates/orqis-engine",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Orqis Contributors"]
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["ws"] }
+tower-http = { version = "0.6", features = ["cors"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+subtle = "2"
+sha2 = "0.10"
+hex = "0.4"
+rand = "0.8"
+base64 = "0.22"
+regex = "1"
+dirs = "6"
+sysinfo = "0.33"
+url = "2"
+clap = { version = "4", features = ["derive", "env"] }
+png = "0.17"
+ndarray = "0.16"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+futures-util = "0.3"
+tokio-tungstenite = "0.26"
+bytes = "1"
+async-trait = "0.1"
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray"] }
+tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
+sherpa-onnx = { version = "2.0.4", default-features = false, features = ["shared"] }
+nvml-wrapper = "0.13"
+windows = "0.61"
+libc = "0.2"

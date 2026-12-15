@@ -1,0 +1,25 @@
+[package]
+name = "orqis-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "orqis-engine"
+path = "src/main.rs"
+
+[features]
+default = []
+test-fakes = ["orqis-server/test-fakes", "orqis-core/test-fakes"]
+
+[dependencies]
+orqis-protocol = { path = "../orqis-protocol" }
+orqis-platform = { path = "../orqis-platform" }
+orqis-core = { path = "../orqis-core" }
+orqis-server = { path = "../orqis-server" }
+tokio = { workspace = true }
+clap = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
