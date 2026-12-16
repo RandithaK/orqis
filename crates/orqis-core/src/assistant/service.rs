@@ -1245,17 +1245,17 @@ impl AssistantService {
     pub async fn turn(&self, text: &str) -> Result<AssistantTurnResponse, CoreError> {
         let _turn_guard = self.inner.turn_lock.lock().await;
 
-        let (testing, has_session, stopping, active_flag, answer_ready, has_playbacks) = {
+        let (testing, has_session, stopping, answer_ready, has_playbacks) = {
             let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
             (
                 st.testing,
                 st.session_id.is_some(),
                 st.stopping,
-                self.active(),
                 st.answer_ready,
                 !st.audio_playbacks.is_empty(),
             )
         };
+        let active_flag = self.active();
 
         if testing && has_session {
             return Err(CoreError::BadRequest(
@@ -1911,14 +1911,13 @@ impl AssistantService {
     }
 
     pub async fn handle_speech_event(&self, event: SpeechEvent) {
-        let (has_session, muted, stopping, testing, active_flag, cur_state, has_pending, approval_after, pending_id) = {
+        let (has_session, muted, stopping, testing, cur_state, has_pending, approval_after, pending_id) = {
             let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
             (
                 st.session_id.is_some(),
                 st.muted,
                 st.stopping,
                 st.testing,
-                self.active(),
                 st.state.clone(),
                 st.pending_approval.is_some(),
                 st.approval_after,
@@ -1929,6 +1928,7 @@ impl AssistantService {
                     .map(str::to_string),
             )
         };
+        let active_flag = self.active();
         if !has_session || muted || stopping {
             return;
         }

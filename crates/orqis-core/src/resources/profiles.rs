@@ -99,7 +99,7 @@ mod tests {
             warmup_s: Some(0.15),
             vram_gb: Some(2.0),
             vram_source: Some("runtime".to_string()),
-            ttft_ms: Some(12),
+            ttft_ms: Some(12.0),
             tok_s: Some(50.0),
             prompt_tok_s: Some(900.0),
             completion_tokens: Some(64),
