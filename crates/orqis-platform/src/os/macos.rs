@@ -2398,8 +2398,8 @@ mod tests {
         assert_eq!(MacDesktopBackend::normalize_role("AXButton", "AXTabButton"), "tab");
         assert_eq!(MacDesktopBackend::normalize_role("AXSecureTextField", ""), "password");
         assert_eq!(MacDesktopBackend::normalize_role("AXTextArea", ""), "textbox");
-        assert_eq!(MacDesktopBackend::parse_vram_str("16 GB"), Some(16.0));
-        assert_eq!(MacDesktopBackend::parse_vram_str("1536 MB"), Some(1.5));
+        assert_eq!(MacGpuBackend::parse_vram_str("16 GB"), Some(16.0));
+        assert_eq!(MacGpuBackend::parse_vram_str("1536 MB"), Some(1.5));
     }
 
     #[test]

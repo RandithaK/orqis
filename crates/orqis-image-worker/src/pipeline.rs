@@ -464,6 +464,7 @@ impl Pipeline {
         }
     }
 
+    #[allow(clippy::type_complexity)]
     fn run_text_encoder(
         session: &mut Session,
         tok: &ClipTokenizer,
@@ -540,6 +541,7 @@ impl Pipeline {
             .ok_or_else(|| anyhow!("text encoder returned no hidden states"))
     }
 
+    #[allow(clippy::type_complexity)]
     fn embed(
         &mut self,
         prompts: &[&str],
@@ -587,6 +589,7 @@ impl Pipeline {
         ))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn run_unet(
         &mut self,
         x_in: &[f32],
@@ -752,11 +755,11 @@ impl Pipeline {
                     }
                 }
 
-                for py in 0..p_h {
+                for (py, &y_w) in wy.iter().enumerate() {
                     let oy = y * 8 + py;
-                    for px in 0..p_w {
+                    for (px, &x_w) in wx.iter().enumerate() {
                         let ox = x * 8 + px;
-                        let m = wy[py] * wx[px];
+                        let m = y_w * x_w;
                         let dst = oy * out_w + ox;
                         let src = py * p_w + px;
                         weight[dst] += m;
@@ -777,6 +780,7 @@ impl Pipeline {
         Ok(out)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn generate<F>(
         &mut self,
         prompt: &str,
