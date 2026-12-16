@@ -1,10 +1,12 @@
-use orqis_protocol::Event;
+use orqis_protocol::{Event, EventKind, HelloData, HelloEvent, ResourceSample, SystemResponse};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Notify;
+
+pub const DEFAULT_EVENT_QUEUE_SIZE: usize = 256;
 
 #[derive(Debug)]
 struct QueueInner {
@@ -21,6 +23,10 @@ pub struct EventSubscriber {
 }
 
 impl EventSubscriber {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     pub async fn recv(&self) -> Option<Event> {
         loop {
             {
@@ -31,6 +37,23 @@ impl EventSubscriber {
             }
             self.inner.notify.notified().await;
         }
+    }
+
+    pub fn try_recv(&self) -> Option<Event> {
+        let mut guard = self.inner.buf.lock().unwrap_or_else(|e| e.into_inner());
+        guard.pop_front()
+    }
+
+    pub fn len(&self) -> usize {
+        self.inner
+            .buf
+            .lock()
+            .map(|g| g.len())
+            .unwrap_or(0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }
 
@@ -51,7 +74,7 @@ pub struct EventBus {
 
 impl Default for EventBus {
     fn default() -> Self {
-        Self::new(256)
+        Self::new(DEFAULT_EVENT_QUEUE_SIZE)
     }
 }
 
@@ -62,6 +85,10 @@ impl EventBus {
             next_id: Arc::new(AtomicU64::new(1)),
             subscribers: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    pub fn queue_size(&self) -> usize {
+        self.queue_size
     }
 
     pub fn subscribe(&self) -> EventSubscriber {
@@ -78,6 +105,12 @@ impl EventBus {
             id,
             inner,
             bus: Arc::clone(&self.subscribers),
+        }
+    }
+
+    pub fn unsubscribe(&self, subscriber: &EventSubscriber) {
+        if let Ok(mut subs) = self.subscribers.lock() {
+            subs.retain(|(id, _)| *id != subscriber.id);
         }
     }
 
@@ -103,5 +136,21 @@ impl EventBus {
             }
         }
         event
+    }
+
+    pub fn publish_kind(&self, kind: EventKind, data: Value) -> Event {
+        self.publish(kind.as_str(), data)
+    }
+
+    pub fn hello_event(
+        version: impl Into<String>,
+        system: SystemResponse,
+        history: Vec<ResourceSample>,
+    ) -> HelloEvent {
+        HelloEvent::new(HelloData {
+            version: version.into(),
+            system,
+            history,
+        })
     }
 }
