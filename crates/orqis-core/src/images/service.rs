@@ -427,9 +427,7 @@ impl ImageService {
     }
 
     fn use_fake_worker(&self) -> bool {
-        self.custom_worker_cmd().is_none()
-            && resolve_worker_binary().is_none()
-            && is_test_fakes_active()
+        self.custom_worker_cmd().is_none() && is_test_fakes_active()
     }
 
     pub fn runtime_ready(&self) -> bool {
@@ -706,11 +704,7 @@ impl ImageService {
             ("vae_decoder/model.onnx", b"vae".to_vec()),
         ];
         let total: u64 = synthetic_files.iter().map(|(_, b)| b.len() as u64).sum();
-        self.update_download_progress(&spec.id, 0, total, 0.0, "");
-        tokio::task::yield_now().await;
-
-        let mut received = 0u64;
-        for (rel, bytes) in synthetic_files {
+        for (rel, bytes) in &synthetic_files {
             if cancel.load(Ordering::SeqCst) {
                 return Err(CoreError::Cancelled);
             }
@@ -718,11 +712,19 @@ impl ImageService {
             if let Some(parent) = dest.parent() {
                 tokio::fs::create_dir_all(parent).await?;
             }
-            tokio::fs::write(&dest, &bytes).await?;
+            tokio::fs::write(&dest, bytes).await?;
+        }
+        self.write_complete_marker(spec, target).await?;
+
+        self.update_download_progress(&spec.id, 0, total, 0.0, "");
+        let mut received = 0u64;
+        for (rel, bytes) in &synthetic_files {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(CoreError::Cancelled);
+            }
             received += bytes.len() as u64;
             self.update_download_progress(&spec.id, received, total, received as f64, rel);
         }
-        self.write_complete_marker(spec, target).await?;
         Ok(())
     }
 
