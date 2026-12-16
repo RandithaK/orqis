@@ -3,10 +3,12 @@ use crate::tools::approvals::ApprovalRequest;
 use crate::tools::ToolRunner;
 use crate::traits::{CoreError, ToolExecutionOutput, ToolExecutor};
 use async_trait::async_trait;
+#[cfg(feature = "test-fakes")]
 use base64::Engine as _;
+use orqis_platform::{DesktopAction, DesktopBackend};
+#[cfg(feature = "test-fakes")]
 use orqis_platform::{
-    ControlInfo, DesktopAction, DesktopBackend, DesktopInspectResult, InstalledApp, PlatformError,
-    ValidatedControl, WindowSummary,
+    ControlInfo, DesktopInspectResult, InstalledApp, PlatformError, ValidatedControl, WindowSummary,
 };
 use orqis_protocol::Permission;
 use regex::Regex;

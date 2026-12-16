@@ -416,11 +416,11 @@ mod tests {
 
     #[test]
     fn parse_ddg_html_extracts_links_and_snippets() {
-        let sample = r#"
+        let sample = r##"
         <div class="result">
           <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Frust-lang.org%2F&amp;rut=1">Rust Programming</a>
           <a class="result__snippet" href="#">Systems programming &amp; safety.</a>
-        </div>"#;
+        </div>"##;
         let results = parse_ddg_html(sample, 5);
         assert_eq!(results.len(), 1);
         assert_eq!(results[0]["title"], "Rust Programming");
