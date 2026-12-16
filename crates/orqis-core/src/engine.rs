@@ -246,7 +246,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn create() -> Result<Self, CoreError> {
-        Self::create_with_dirs(config_dir(), data_dir(), models_dir())
+        Self::create_with_dirs(config_dir(), data_dir()?, models_dir()?)
     }
 
     pub fn create_with_dirs(
@@ -416,12 +416,12 @@ impl Engine {
                     .unwrap_or(false)
             }
         };
-        chat.set_gpu_busy_check({
+        chat.set_gpu_busy_check(Arc::new({
             let orch = orchestrator.clone();
             let asst = assistant.clone();
             let page_image = page_image.clone();
             move || orch.active().is_some() || page_image() || asst.active()
-        });
+        }));
         orchestrator.set_gpu_busy_check(Arc::new({
             let chat = chat.clone();
             let asst = assistant.clone();

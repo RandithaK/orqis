@@ -241,7 +241,7 @@ impl AdaptivePlanner {
             gen_combinations(&others, r, 0, &mut cur, &mut |combo| {
                 let mut s = BTreeSet::new();
                 for item in combo {
-                    s.insert(item.clone());
+                    s.insert((*item).clone());
                 }
                 s.insert(need.to_string());
                 if self.fits_set(&s) {
