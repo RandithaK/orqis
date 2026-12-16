@@ -480,7 +480,8 @@ impl ModelManager {
 
     async fn load_locked(&self, model_id: &str) -> Result<f64, CoreError> {
         let rec = self.get_record(model_id)?;
-        if rec.spec.ollama_tag.is_some() && self.inner.provider.name() != "Ollama" {
+        let is_fake = self.inner.provider.availability().1 == "fake";
+        if rec.spec.ollama_tag.is_some() && !is_fake && self.inner.provider.name() != "Ollama" {
             return Err(CoreError::Provider(
                 "This native vision model requires the Ollama runtime".to_string(),
             ));
@@ -587,7 +588,8 @@ impl ModelManager {
             self.touch(model_id);
             return Ok(0.0);
         }
-        if rec.spec.ollama_tag.is_some() && self.inner.provider.name() != "Ollama" {
+        let is_fake = self.inner.provider.availability().1 == "fake";
+        if rec.spec.ollama_tag.is_some() && !is_fake && self.inner.provider.name() != "Ollama" {
             return Err(CoreError::Provider(
                 "This native vision model requires the Ollama runtime".to_string(),
             ));
