@@ -157,7 +157,7 @@ pub fn unique_path(p: &Path) -> Result<PathBuf, CoreError> {
             Some(e) if !e.is_empty() => format!("{stem}-{n}.{e}"),
             _ => format!("{stem}-{n}"),
         };
-        let cand = p.with_name(name);
+        let cand = p.with_file_name(name);
         if !cand.exists() {
             return Ok(cand);
         }

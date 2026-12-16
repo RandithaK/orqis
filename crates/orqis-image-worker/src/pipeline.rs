@@ -83,7 +83,7 @@ fn gpu_ep_dispatch() -> Option<(&'static str, ExecutionProviderDispatch)> {
         if ep::DirectML::is_available().unwrap_or(false) {
             return Some((
                 "DirectML",
-                ep::DirectML::default().error_on_failure().build(),
+                ep::DirectML::default().build().error_on_failure(),
             ));
         }
         None
@@ -91,14 +91,14 @@ fn gpu_ep_dispatch() -> Option<(&'static str, ExecutionProviderDispatch)> {
     #[cfg(target_os = "macos")]
     {
         if ep::CoreML::is_available().unwrap_or(false) {
-            return Some(("CoreML", ep::CoreML::default().error_on_failure().build()));
+            return Some(("CoreML", ep::CoreML::default().build().error_on_failure()));
         }
         None
     }
     #[cfg(target_os = "linux")]
     {
         if ep::CUDA::is_available().unwrap_or(false) {
-            return Some(("CUDA", ep::CUDA::default().error_on_failure().build()));
+            return Some(("CUDA", ep::CUDA::default().build().error_on_failure()));
         }
         None
     }
