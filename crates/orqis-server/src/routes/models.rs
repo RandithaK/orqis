@@ -176,7 +176,7 @@ pub async fn download_catalog(
         return Err(AppError(DomainError::conflict("Already downloaded")));
     }
     let key = format!("catalog:{}", entry.id);
-    let url = entry.url();
+    let url = entry.source().url();
     let st = eng.downloads.start(&key, &url, &entry.file)?;
     Ok((
         StatusCode::ACCEPTED,
