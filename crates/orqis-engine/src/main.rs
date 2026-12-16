@@ -67,8 +67,9 @@ impl<'a> MakeWriter<'a> for DualWriter {
 }
 
 fn init_logging() {
-    let logs_dir = data_dir().join("logs");
-    let log_file = fs::create_dir_all(&logs_dir).ok().and_then(|_| {
+    let log_file = data_dir().ok().and_then(|dir| {
+        let logs_dir = dir.join("logs");
+        fs::create_dir_all(&logs_dir).ok()?;
         OpenOptions::new()
             .create(true)
             .append(true)

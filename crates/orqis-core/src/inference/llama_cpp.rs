@@ -193,6 +193,7 @@ fn tail_file(path: &Path, lines: usize) -> String {
 struct ServerProcess {
     port: u16,
     child: Child,
+    #[allow(dead_code)]
     log_path: PathBuf,
     url: String,
 }
