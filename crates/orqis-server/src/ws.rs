@@ -25,7 +25,6 @@ async fn close_with_1008(mut socket: WebSocket, reason: impl Into<String>) {
             reason: Utf8Bytes::from(reason_str),
         })))
         .await;
-    let _ = socket.close().await;
 }
 
 pub async fn ws_events(
