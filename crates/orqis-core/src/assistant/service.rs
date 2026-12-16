@@ -2006,22 +2006,22 @@ impl AssistantService {
             }
         }
 
-        if let Some(h) = self
+        let say_handle = self
             .inner
             .say_handle
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
+            .take();
+        if let Some(h) = say_handle {
             h.abort();
         }
-        if let Some(h) = self
+        let task_handle = self
             .inner
             .task_handle
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
+            .take();
+        if let Some(h) = task_handle {
             h.abort();
             let _ = h.await;
         }
@@ -2142,13 +2142,13 @@ impl AssistantService {
         };
         self.emit("microphone", serde_json::to_value(&mic).unwrap_or_default());
 
-        if let Some(w) = self
+        let watcher_handle = self
             .inner
             .watcher_handle
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
+            .take();
+        if let Some(w) = watcher_handle {
             w.abort();
             let _ = w.await;
         }
@@ -2160,13 +2160,13 @@ impl AssistantService {
     }
 
     pub async fn shutdown(&self) {
-        if let Some(h) = self
+        let setup_handle = self
             .inner
             .setup_handle
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
+            .take();
+        if let Some(h) = setup_handle {
             h.abort();
             let _ = h.await;
         }
