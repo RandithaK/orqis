@@ -80,3 +80,48 @@ jobs:
         run: npm --prefix apps/desktop run build
       - if: runner.os == 'Windows'
         run: npm --prefix apps/desktop run test:smoke
+
+  rust-engine:
+    name: Rust Engine Parity / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Cargo unit tests
+        run: cargo test --workspace
+      - name: Build orqis-engine (test-fakes) & orqis-image-worker
+        run: |
+          cargo build -p orqis-engine --features test-fakes
+          cargo build -p orqis-image-worker
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install contract test Python dependencies
+        run: python -m pip install pytest httpx websockets pyyaml
+      - name: Run Phase 1 contract suite against orqis-engine (Unix)
+        if: runner.os != 'Windows'
+        env:
+          ORQIS_ENGINE_BIN: ${{ github.workspace }}/target/debug/orqis-engine
+          ORQIS_IMAGE_WORKER_BIN: ${{ github.workspace }}/target/debug/orqis-image-worker
+        run: python -m pytest -q tests/contract/
+      - name: Run Phase 1 contract suite against orqis-engine (Windows)
+        if: runner.os == 'Windows'
+        env:
+          ORQIS_ENGINE_BIN: ${{ github.workspace }}\target\debug\orqis-engine.exe
+          ORQIS_IMAGE_WORKER_BIN: ${{ github.workspace }}\target\debug\orqis-image-worker.exe
+        run: python -m pytest -q tests/contract/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run browser extension tests
+        run: node --test tests/browser_extension.test.cjs
