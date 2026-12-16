@@ -26,6 +26,7 @@ impl Default for WorkerGenerateOptions {
 /// Commands sent from `ImageService` to `orqis-image-worker` over stdin (one JSON line per message).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "cmd", rename_all = "lowercase")]
+#[allow(clippy::large_enum_variant)]
 pub enum WorkerCommand {
     Ping {
         id: String,
