@@ -5,7 +5,7 @@ pub mod ws;
 
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
-use axum::routing::{delete, get, patch, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::Router;
 use orqis_core::engine::Engine;
 use std::future::Future;

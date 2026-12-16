@@ -222,7 +222,9 @@ struct AssistantState {
 }
 
 struct AssistantInner {
+    #[allow(dead_code)]
     data_dir: PathBuf,
+    #[allow(dead_code)]
     settings_path: PathBuf,
     runtime_root: PathBuf,
     assets_dir: Mutex<PathBuf>,

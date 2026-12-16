@@ -62,7 +62,7 @@ pub async fn cancel_image_download(
     Path(model_id): Path<String>,
 ) -> AppResult<Json<CancelImageDownloadResponse>> {
     let _ = eng.images.spec(&model_id)?;
-    let cancelled = eng.images.cancel_download(&model_id).await;
+    let cancelled = eng.images.cancel_download(&model_id).await?;
     Ok(Json(CancelImageDownloadResponse { cancelled }))
 }
 
