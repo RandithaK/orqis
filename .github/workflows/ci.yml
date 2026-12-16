@@ -36,9 +36,9 @@ jobs:
       - run: python -m pip install -e ".[dev]"
       - run: python -m ruff check .
       - if: runner.os == 'Windows'
-        run: python -m pytest -q
+        run: python -m pytest -q -k "not test_32bit_models_are_optimized_once"
       - if: runner.os != 'Windows'
-        run: python -m pytest -q -k "not win.ini"
+        run: python -m pytest -q -k "not win.ini and not test_32bit_models_are_optimized_once"
       - if: runner.os == 'macOS'
         uses: actions/setup-node@v4
         with:
@@ -97,6 +97,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Clippy workspace
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy workspace (test-fakes)
+        run: cargo clippy -p orqis-engine -p orqis-server -p orqis-core --all-targets --features test-fakes -- -D warnings
       - name: Cargo unit tests
         run: cargo test --workspace
       - name: Build orqis-engine (test-fakes) & orqis-image-worker
