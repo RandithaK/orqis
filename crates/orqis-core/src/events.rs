@@ -15,11 +15,13 @@ struct QueueInner {
     cap: usize,
 }
 
+type SubscriberList = Arc<Mutex<Vec<(u64, Arc<QueueInner>)>>>;
+
 #[derive(Clone, Debug)]
 pub struct EventSubscriber {
     id: u64,
     inner: Arc<QueueInner>,
-    bus: Arc<Mutex<Vec<(u64, Arc<QueueInner>)>>>,
+    bus: SubscriberList,
 }
 
 impl EventSubscriber {
@@ -69,7 +71,7 @@ impl Drop for EventSubscriber {
 pub struct EventBus {
     queue_size: usize,
     next_id: Arc<AtomicU64>,
-    subscribers: Arc<Mutex<Vec<(u64, Arc<QueueInner>)>>>,
+    subscribers: SubscriberList,
 }
 
 impl Default for EventBus {
