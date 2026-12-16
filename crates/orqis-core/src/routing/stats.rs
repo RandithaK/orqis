@@ -53,7 +53,7 @@ impl RoutingStats {
             let entry = guard
                 .models
                 .entry(model_id.to_string())
-                .or_insert_with(ModelRoutingStat::default);
+                .or_default();
             if completion_tokens >= 16 && gen_s > 0.0 && gen_s.is_finite() {
                 let tps = completion_tokens as f64 / gen_s;
                 entry.gen_tps = Some(round_dp(ema(entry.gen_tps, tps), 2));
@@ -77,7 +77,7 @@ impl RoutingStats {
             let entry = guard
                 .models
                 .entry(model_id.to_string())
-                .or_insert_with(ModelRoutingStat::default);
+                .or_default();
             entry.load_s = Some(round_dp(ema(entry.load_s, seconds), 3));
             entry.load_n += 1;
         }
@@ -93,7 +93,7 @@ impl RoutingStats {
             let entry = guard
                 .agents
                 .entry(agent_id.to_string())
-                .or_insert_with(AgentRoutingStat::default);
+                .or_default();
             entry.prompt_tokens = Some(round_dp(
                 ema(entry.prompt_tokens, prompt_tokens as f64),
                 1,

@@ -83,8 +83,9 @@ impl From<CoreError> for DomainError {
 }
 
 /// Lifecycle state of a configured or discovered model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ModelState {
+    #[default]
     #[serde(rename = "not-installed")]
     NotInstalled,
     #[serde(rename = "downloading")]
@@ -99,12 +100,6 @@ pub enum ModelState {
     Unloading,
     #[serde(rename = "error")]
     Error,
-}
-
-impl Default for ModelState {
-    fn default() -> Self {
-        Self::NotInstalled
-    }
 }
 
 impl ModelState {
@@ -361,6 +356,7 @@ pub trait ImageHook: Send + Sync {
     fn is_ready(&self) -> bool;
     fn resident_vram_gb(&self) -> f64;
     async fn before_llm_load(&self, model_id: &str) -> Result<(), CoreError>;
+    #[allow(clippy::too_many_arguments)]
     async fn generate_for_tool(
         &self,
         prompt: &str,
