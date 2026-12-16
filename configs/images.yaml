@@ -1,38 +1,40 @@
 # Local image generation (Images page and the generate_image tool).
 #
-# Runs on ONNX Runtime with DirectML: Microsoft-signed binaries, so Windows Smart App Control
-# allows them (it blocks PyTorch's unsigned DLLs). Any DirectX 12 GPU works; no CUDA needed.
-# The packages go into their own environment (.orqis/image-venv) when you click "Set up" in the app.
-runtime_packages:
-  - onnxruntime-directml==1.24.4
-  - numpy==2.5.5
-  - pillow==13.0.0
-  - tokenizers==0.23.3
-  - onnx==1.23.2               # one-time 16-bit conversion of 32-bit model downloads
+# Runs on the bundled native Rust `orqis-image-worker` using ONNX Runtime (`ort`) with
+# hardware-accelerated execution providers: DirectML on Windows, CoreML on macOS,
+# CUDA/CPU on Linux. No Python venv or PyTorch runtime setup is required.
+#
+# Legacy Python worker runtime_packages (kept commented for reference):
+# runtime_packages:
+#   - onnxruntime-directml==1.24.4
+#   - numpy==2.5.5
+#   - pillow==13.0.0
+#   - tokenizers==0.23.3
+#   - onnx==1.23.2
 
 output_folder: images        # inside the project folder (or Orqis's scratch folder) for images made on the Images page
 idle_release_s: 90           # free the GPU this long after the last image if nothing else needs it
 
 # Stable Diffusion 1.x/2.x and SDXL models exported to ONNX (text encoder(s), unet, vae_decoder, tokenizer(s),
-# scheduler). 32-bit exports marked fp16 are converted to 16-bit once after download: on an 8 GB card a 32-bit
-# SD 1.5 UNet doesn't fit above 512x512 with DirectML.
-# Files are downloaded from Hugging Face at a fixed revision into models/images/<id>/.
+# scheduler). Files are downloaded from Hugging Face at a fixed commit revision into models/images/<id>/.
 models:
   - id: sd-turbo
     name: SD-Turbo
     publisher: Stability AI
     description: Fast 512×512 images in a single step. Best for quick drafts, icons and illustrations.
-    repo: Heliosoph/sd-turbo-onnx          # ONNX export of stabilityai/sd-turbo (fp32)
-    revision: af9b98d8953bf466253d7c6f4d3b1ab776bffcd9
+    repo: jdp8/sd-turbo-onnx               # Pre-converted portable FP16 ONNX export of stabilityai/sd-turbo
+    revision: 4ea5d203f7def52bcf83781990f97721c98a7f22
     include: [model_index.json, scheduler/, tokenizer/, text_encoder/, unet/, vae_decoder/]
-    size_gb: 4.8                            # 2.4 GB on disk after the one-time 16-bit conversion
-    vram_gb: 6.8
-    fp16: true
+    size_gb: 2.5
+    vram_gb: 4.5
+    fp16: false
     width: 512
     height: 512
     steps: 1                                # 1 is best; up to 4 adds detail
     max_steps: 4
     guidance: 0.0                           # turbo models ignore guidance and negative prompts
+    sampler: euler
+    timestep_spacing: trailing
     tags: [fast, drafts]
     license: Stability AI Community License (free for individuals and organisations under $1M annual revenue)
     license_url: https://huggingface.co/stabilityai/sd-turbo/blob/main/LICENSE.md
@@ -41,12 +43,12 @@ models:
     name: Realistic Vision 6 Hyper
     publisher: SG161222 · ByteDance Hyper-SD
     description: Photorealistic people, portraits and scenes in 4 steps. The best choice for photos.
-    repo: Heliosoph/realistic-vision-hyper-onnx  # Realistic Vision V6 + Hyper-SD 4-step LoRA, ONNX (fp32)
+    repo: Heliosoph/realistic-vision-hyper-onnx  # Realistic Vision V6 + Hyper-SD 4-step LoRA, portable ONNX
     revision: 0bf80db521bcb87135592884d0debc87e3df51cd
     include: [model_index.json, scheduler/, tokenizer/, text_encoder/, unet/, vae_decoder/]
-    size_gb: 3.9                            # 1.9 GB after the 16-bit conversion
-    vram_gb: 6.8                            # measured on an RTX 5070 Laptop after several image sizes; 4.2 GB at 512x512
-    fp16: true
+    size_gb: 3.9
+    vram_gb: 6.8
+    fp16: false
     width: 512
     height: 512
     steps: 4
@@ -63,12 +65,12 @@ models:
     name: DreamShaper 8 Hyper
     publisher: Lykon · ByteDance Hyper-SD
     description: Versatile illustration, fantasy and concept art (also decent photos) in 4 steps.
-    repo: Heliosoph/dreamshaper-hyper-onnx  # DreamShaper + Hyper-SD 4-step LoRA, ONNX (fp32)
+    repo: Heliosoph/dreamshaper-hyper-onnx  # DreamShaper + Hyper-SD 4-step LoRA, portable ONNX
     revision: 2c2046ee5e49ff3ce1f787ee51be2a6154b8bad1
     include: [model_index.json, scheduler/, tokenizer/, text_encoder/, unet/, vae_decoder/]
     size_gb: 3.9
     vram_gb: 6.8
-    fp16: true
+    fp16: false
     width: 512
     height: 512
     steps: 4
@@ -84,12 +86,14 @@ models:
     name: DreamShaper XL
     publisher: Lykon
     description: SDXL quality at 1024×1024 - detailed scenes, portraits and art. About 15 s per image.
-    repo: softwareweaver/dreamshaper-xl-1-0-Olive-Onnx  # DirectML-optimised ONNX (16-bit UNet, 32-bit VAE)
+    repo: softwareweaver/dreamshaper-xl-1-0-Olive-Onnx  # ONNX (16-bit UNet, 32-bit VAE)
     revision: 4ab326d414099a16391303e60c133668a5091059
     include: [model_index.json, scheduler/, tokenizer/, tokenizer_2/, text_encoder/, text_encoder_2/, unet/, vae_decoder/]
     architecture: sdxl
+    cpu_text_encoders: true
     size_gb: 9.1
     vram_gb: 6.9                            # measured on an RTX 5070 Laptop; text encoders run on the CPU
+    fp16: false
     width: 1024
     height: 1024
     steps: 25
