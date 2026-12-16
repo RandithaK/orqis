@@ -321,6 +321,7 @@ impl ChatService {
         let thinking = req.thinking;
         let project_id = conv.project;
 
+        let mut guard = self.active_chat.lock().unwrap_or_else(|e| e.into_inner());
         let handle = tokio::spawn(async move {
             this.run_turn(
                 conv_id,
@@ -334,7 +335,7 @@ impl ChatService {
             .await;
         });
 
-        *self.active_chat.lock().unwrap_or_else(|e| e.into_inner()) = Some(ActiveChat {
+        *guard = Some(ActiveChat {
             info: ActiveChatRef {
                 conversation_id: info.conversation_id.clone(),
                 message_id: info.message_id.clone(),
@@ -711,6 +712,11 @@ impl ChatService {
         } else {
             Some(final_buf.tool_log)
         };
+        *self.active_chat.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if let Some(ref tool_host) = deps.tools {
+            tool_host.set_focus(None);
+        }
+
         let trimmed_content = final_buf.content.trim().to_string();
         if let Err(e) = deps.store.update_message(
             &msg_id,
@@ -736,10 +742,5 @@ impl ChatService {
                 "model_id": model_id,
             }),
         );
-
-        *self.active_chat.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        if let Some(ref tool_host) = deps.tools {
-            tool_host.set_focus(None);
-        }
     }
 }
