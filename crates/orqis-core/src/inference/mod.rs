@@ -1,110 +1,52 @@
-use crate::traits::{
-    ChatMessage, ChatParams, ChatStream, CoreError, InferenceProvider, LoadOptions, ModelRecord,
-};
-use async_trait::async_trait;
-use orqis_protocol::RuntimeConfig;
-use std::path::PathBuf;
+pub mod fake;
+pub mod llama_cpp;
+pub mod ollama;
 
-#[derive(Debug)]
-pub struct LlamaCppProvider {
-    pub config: RuntimeConfig,
-    pub logs_dir: PathBuf,
-}
+pub use fake::{FakeOllama, FakeProvider, ScriptedChunk, ScriptedReply};
+pub use llama_cpp::{parse_arguments, LlamaCppProvider, ThinkTagParser};
+pub use ollama::{find_ollama, OllamaProvider};
 
-impl LlamaCppProvider {
-    pub fn new(config: RuntimeConfig, logs_dir: PathBuf) -> Self {
-        Self { config, logs_dir }
+use crate::traits::InferenceProvider;
+use orqis_protocol::{ModelsConfig, ProviderKind, RuntimeConfig};
+use std::path::Path;
+use std::sync::Arc;
+
+/// Returns `true` when compiled with `--features test-fakes` and not explicitly disabled
+/// via `ORQIS_TEST_FAKES=0` / `false`.
+pub fn fakes_active() -> bool {
+    #[cfg(feature = "test-fakes")]
+    {
+        match std::env::var("ORQIS_TEST_FAKES") {
+            Ok(val) => !matches!(
+                val.trim().to_ascii_lowercase().as_str(),
+                "0" | "false" | "no" | "off"
+            ),
+            Err(_) => true,
+        }
     }
-}
-
-#[async_trait]
-impl InferenceProvider for LlamaCppProvider {
-    fn name(&self) -> &str {
-        "llama.cpp"
-    }
-
-    fn availability(&self) -> (bool, String) {
-        (false, "llama.cpp stub".to_string())
-    }
-
-    async fn version(&self) -> Option<String> {
-        None
-    }
-
-    async fn load(&self, _model: &ModelRecord, _opts: LoadOptions) -> Result<(), CoreError> {
-        Err(CoreError::Provider("llama.cpp stub".to_string()))
-    }
-
-    async fn unload(&self, _model_id: &str) -> Result<(), CoreError> {
-        Ok(())
-    }
-
-    fn is_loaded(&self, _model_id: &str) -> bool {
+    #[cfg(not(feature = "test-fakes"))]
+    {
         false
     }
+}
 
-    async fn chat_stream(
-        &self,
-        _model_id: &str,
-        _messages: &[ChatMessage],
-        _params: &ChatParams,
-    ) -> Result<ChatStream, CoreError> {
-        Err(CoreError::Provider("llama.cpp stub".to_string()))
+/// Construct the configured inference provider (`FakeProvider` when `test-fakes` is active).
+pub fn create_provider(runtime: &RuntimeConfig, data_dir: &Path) -> Arc<dyn InferenceProvider> {
+    if fakes_active() {
+        return Arc::new(FakeProvider::from_env());
     }
-
-    async fn shutdown(&self) -> Result<(), CoreError> {
-        Ok(())
+    match runtime.provider {
+        ProviderKind::Ollama => Arc::new(OllamaProvider::new(runtime.clone(), data_dir.to_path_buf())),
+        ProviderKind::LlamaCpp => {
+            Arc::new(LlamaCppProvider::new(runtime.clone(), data_dir.join("logs")))
+        }
     }
 }
 
-#[derive(Debug)]
-pub struct OllamaProvider {
-    pub config: RuntimeConfig,
-    pub data_dir: PathBuf,
-}
-
-impl OllamaProvider {
-    pub fn new(config: RuntimeConfig, data_dir: PathBuf) -> Self {
-        Self { config, data_dir }
-    }
-}
-
-#[async_trait]
-impl InferenceProvider for OllamaProvider {
-    fn name(&self) -> &str {
-        "Ollama"
-    }
-
-    fn availability(&self) -> (bool, String) {
-        (false, "Ollama stub".to_string())
-    }
-
-    async fn version(&self) -> Option<String> {
-        None
-    }
-
-    async fn load(&self, _model: &ModelRecord, _opts: LoadOptions) -> Result<(), CoreError> {
-        Err(CoreError::Provider("Ollama stub".to_string()))
-    }
-
-    async fn unload(&self, _model_id: &str) -> Result<(), CoreError> {
-        Ok(())
-    }
-
-    fn is_loaded(&self, _model_id: &str) -> bool {
-        false
-    }
-
-    async fn chat_stream(
-        &self,
-        _model_id: &str,
-        _messages: &[ChatMessage],
-        _params: &ChatParams,
-    ) -> Result<ChatStream, CoreError> {
-        Err(CoreError::Provider("Ollama stub".to_string()))
-    }
-
-    async fn shutdown(&self) -> Result<(), CoreError> {
-        Ok(())
-    }
+/// Convenience wrapper accepting `ModelsConfig`.
+pub fn create_provider_from_config(
+    config: &ModelsConfig,
+    data_dir: &Path,
+) -> Arc<dyn InferenceProvider> {
+    create_provider(&config.runtime, data_dir)
 }
