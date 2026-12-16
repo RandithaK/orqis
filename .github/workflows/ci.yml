@@ -119,13 +119,13 @@ jobs:
         env:
           ORQIS_ENGINE_BIN: ${{ github.workspace }}/target/debug/orqis-engine
           ORQIS_IMAGE_WORKER_BIN: ${{ github.workspace }}/target/debug/orqis-image-worker
-        run: python -m pytest -q tests/contract/
+        run: python -m pytest -q --confcutdir=tests/contract tests/contract/
       - name: Run Phase 1 contract suite against orqis-engine (Windows)
         if: runner.os == 'Windows'
         env:
           ORQIS_ENGINE_BIN: ${{ github.workspace }}\target\debug\orqis-engine.exe
           ORQIS_IMAGE_WORKER_BIN: ${{ github.workspace }}\target\debug\orqis-image-worker.exe
-        run: python -m pytest -q tests/contract/
+        run: python -m pytest -q --confcutdir=tests/contract tests/contract/
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
