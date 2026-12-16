@@ -4,6 +4,7 @@ use crate::traits::{
     LoadOptions, ModelRecord, NativePullProgressCb,
 };
 use async_trait::async_trait;
+use orqis_protocol::ProviderKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -184,6 +185,20 @@ impl FakeProvider {
 
     pub fn with_native_pull(mut self, enabled: bool) -> Self {
         self.native_pull = enabled;
+        self
+    }
+
+    pub fn with_provider_kind(mut self, kind: ProviderKind) -> Self {
+        match kind {
+            ProviderKind::LlamaCpp => {
+                self.provider_name = "llama.cpp".to_string();
+                self.native_pull = false;
+            }
+            ProviderKind::Ollama => {
+                self.provider_name = "Ollama".to_string();
+                self.native_pull = true;
+            }
+        }
         self
     }
 
