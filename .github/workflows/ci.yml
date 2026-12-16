@@ -95,6 +95,10 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      - name: Check workspace
+        run: cargo check --workspace --all-targets
+      - name: Check workspace (test-fakes)
+        run: cargo check -p orqis-engine -p orqis-server -p orqis-core --all-targets --features test-fakes
       - name: Clippy workspace
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Clippy workspace (test-fakes)
