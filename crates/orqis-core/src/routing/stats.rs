@@ -1,4 +1,4 @@
-use orqis_protocol::{AgentRoutingStat, ModelRoutingStat, RoutingStatsFile};
+use orqis_protocol::{ModelRoutingStat, RoutingStatsFile};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 

@@ -1879,7 +1879,7 @@ impl DesktopBackend for MacDesktopBackend {
             .into_iter()
             .map(|(app, path)| InstalledApp { app, path })
             .collect();
-        list.sort_by(|a, b| a.app.to_ascii_lowercase().cmp(&b.app.to_ascii_lowercase()));
+        list.sort_by_key(|a| a.app.to_ascii_lowercase());
         Ok(list)
     }
 
