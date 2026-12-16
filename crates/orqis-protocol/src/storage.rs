@@ -123,17 +123,12 @@ pub struct ModelProfile {
 pub type ProfilesFile = BTreeMap<String, ModelProfile>;
 
 /// 7. `.orqis/tools.json`
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FolderMode {
+    #[default]
     Read,
     Readwrite,
-}
-
-impl Default for FolderMode {
-    fn default() -> Self {
-        Self::Read
-    }
 }
 
 impl FolderMode {
@@ -355,18 +350,13 @@ pub struct OllamaModelCache {
 // SQLite Row / View DTOs (`.orqis/orqis.db`)
 // ===============================================================================================
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ConversationKind {
+    #[default]
     Chat,
     Task,
     Assistant,
-}
-
-impl Default for ConversationKind {
-    fn default() -> Self {
-        Self::Chat
-    }
 }
 
 impl ConversationKind {

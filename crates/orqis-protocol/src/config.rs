@@ -52,17 +52,12 @@ impl HardwareConfig {
 
 // ---- 2. models.yaml ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
+    #[default]
     LlamaCpp,
     Ollama,
-}
-
-impl Default for ProviderKind {
-    fn default() -> Self {
-        Self::LlamaCpp
-    }
 }
 
 impl ProviderKind {
@@ -214,18 +209,13 @@ impl CatalogEntry {
 
 // ---- 4. agents.yaml ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AgentRole {
     Planner,
     Executor,
     Reviewer,
+    #[default]
     Custom,
-}
-
-impl Default for AgentRole {
-    fn default() -> Self {
-        Self::Custom
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -282,18 +272,13 @@ impl Default for OrchestrationConfig {
 
 // ---- 6. tools.yaml ----------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Permission {
     Allow,
+    #[default]
     Ask,
     Deny,
-}
-
-impl Default for Permission {
-    fn default() -> Self {
-        Self::Ask
-    }
 }
 
 impl Permission {
