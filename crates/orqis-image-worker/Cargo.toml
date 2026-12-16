@@ -14,8 +14,18 @@ orqis-protocol = { path = "../orqis-protocol" }
 anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-ort = { workspace = true }
+ort = { workspace = true, features = ["half"] }
+half = "2"
 tokenizers = { workspace = true }
 ndarray = { workspace = true }
 png = { workspace = true }
 rand = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+ort = { workspace = true, features = ["half", "directml"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { workspace = true, features = ["half", "coreml"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ort = { workspace = true, features = ["half", "cuda"] }
