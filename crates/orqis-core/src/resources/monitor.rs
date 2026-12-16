@@ -162,15 +162,16 @@ impl ResourceMonitor {
 
     pub fn system_info(&self) -> SystemResponse {
         let cfg = self.config();
-        let (cpu_threads, ram_total_gb) = match self.inner.sys.lock() {
+        let (cpu_cores, cpu_threads, ram_total_gb) = match self.inner.sys.lock() {
             Ok(mut sys) => {
                 sys.refresh_memory();
                 sys.refresh_cpu_usage();
+                let cores = sys.physical_core_count();
                 let threads = sys.cpus().len();
                 let ram = sys.total_memory() as f64 / (GIB as f64);
-                (if threads > 0 { Some(threads) } else { None }, ram)
+                (cores, if threads > 0 { Some(threads) } else { None }, ram)
             }
-            Err(_) => (None, 0.0),
+            Err(_) => (None, None, 0.0),
         };
         let os_name = match (System::name(), System::os_version()) {
             (Some(n), Some(v)) if !v.is_empty() => format!("{n} {v}"),
@@ -180,7 +181,7 @@ impl ResourceMonitor {
         SystemResponse {
             os: os_name,
             cpu_name: orqis_platform::cpu_name(),
-            cpu_cores: System::physical_core_count(),
+            cpu_cores,
             cpu_threads,
             ram_total_gb,
             gpu: self.gpu_info(),
