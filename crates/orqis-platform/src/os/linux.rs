@@ -304,6 +304,7 @@ struct StoredSnapshot {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 struct WindowRecord {
     window_id: String,
     numeric_id: u64,

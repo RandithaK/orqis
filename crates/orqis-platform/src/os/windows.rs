@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use windows::core::{BSTR, Interface as _, PCWSTR, PWSTR};
+use windows::core::{BOOL, BSTR, Interface as _, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    BOOL, CloseHandle, ERROR_ACCESS_DENIED, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE, HWND,
-    LPARAM, POINT, RECT, STILL_ACTIVE,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE, HWND, LPARAM,
+    POINT, RECT, STILL_ACTIVE,
 };
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
