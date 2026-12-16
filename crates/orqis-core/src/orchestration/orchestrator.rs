@@ -583,10 +583,10 @@ impl Orchestrator {
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let run_id = wf.id.clone();
         let this = self.clone();
+        let mut guard = self.active_run.lock().unwrap_or_else(|e| e.into_inner());
         let handle = tokio::spawn(async move {
             this.execute(wf, cancel_rx).await;
         });
-        let mut guard = self.active_run.lock().unwrap_or_else(|e| e.into_inner());
         *guard = Some(ActiveRun {
             run_id,
             cancel_tx,
@@ -2278,11 +2278,11 @@ impl Orchestrator {
         if wf.finished_at.is_none() {
             wf.finished_at = Some(now_secs());
         }
+        *self.active_run.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        deps.tools.set_focus(None);
         if let Err(e) = self.save_wf(&wf) {
             error!("Failed to persist final workflow {}: {e}", wf.id);
         }
         deps.bus.publish("run.done", json!({ "run": wf }));
-        *self.active_run.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        deps.tools.set_focus(None);
     }
 }
