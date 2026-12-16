@@ -577,13 +577,18 @@ impl InferenceProvider for LlamaCppProvider {
                 .servers
                 .lock()
                 .map_err(|_| CoreError::Provider("Server lock poisoned".to_string()))?;
-            match guard.get_mut(model_id) {
-                Some(srv) if srv.child.try_wait().ok().flatten().is_none() => srv.url.clone(),
-                _ => {
+            if let Some(srv) = guard.get_mut(model_id) {
+                if srv.child.try_wait().ok().flatten().is_none() {
+                    srv.url.clone()
+                } else {
                     return Err(CoreError::Provider(format!(
                         "Model '{model_id}' is not loaded"
-                    )))
+                    )));
                 }
+            } else {
+                return Err(CoreError::Provider(format!(
+                    "Model '{model_id}' is not loaded"
+                )));
             }
         };
 

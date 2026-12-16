@@ -426,49 +426,54 @@ impl ConversationStore {
         let mut clauses: Vec<String> = Vec::new();
         let mut values: Vec<SqlValue> = Vec::new();
 
-        let mut push_str = |col: &str, val: String| {
+        fn push_str(clauses: &mut Vec<String>, values: &mut Vec<SqlValue>, col: &str, val: String) {
             let idx = values.len() + 1;
             clauses.push(format!("{col} = ?{idx}"));
             values.push(SqlValue::Text(val));
-        };
-        let mut push_opt_str = |col: &str, val: Option<String>| {
+        }
+        fn push_opt_str(
+            clauses: &mut Vec<String>,
+            values: &mut Vec<SqlValue>,
+            col: &str,
+            val: Option<String>,
+        ) {
             let idx = values.len() + 1;
             clauses.push(format!("{col} = ?{idx}"));
             values.push(match val {
                 Some(s) => SqlValue::Text(s),
                 None => SqlValue::Null,
             });
-        };
+        }
 
         if let Some(c) = patch.content {
-            push_str("content", c);
+            push_str(&mut clauses, &mut values, "content", c);
         }
         if let Some(r) = patch.reasoning {
-            push_str("reasoning", r);
+            push_str(&mut clauses, &mut values, "reasoning", r);
         }
         if let Some(m) = patch.model_id {
-            push_opt_str("model_id", m);
+            push_opt_str(&mut clauses, &mut values, "model_id", m);
         }
         if let Some(rr) = patch.route_reason {
-            push_opt_str("route_reason", rr);
+            push_opt_str(&mut clauses, &mut values, "route_reason", rr);
         }
         if let Some(s) = patch.status {
-            push_str("status", s);
+            push_str(&mut clauses, &mut values, "status", s);
         }
         if let Some(e) = patch.error {
-            push_opt_str("error", e);
+            push_opt_str(&mut clauses, &mut values, "error", e);
         }
         if let Some(st) = patch.stats {
             let serialized = st.as_ref().map(serde_json::to_string).transpose()?;
-            push_opt_str("stats", serialized);
+            push_opt_str(&mut clauses, &mut values, "stats", serialized);
         }
         if let Some(att) = patch.attachments {
             let serialized = att.as_ref().map(serde_json::to_string).transpose()?;
-            push_opt_str("attachments", serialized);
+            push_opt_str(&mut clauses, &mut values, "attachments", serialized);
         }
         if let Some(tc) = patch.tool_calls {
             let serialized = tc.as_ref().map(serde_json::to_string).transpose()?;
-            push_opt_str("tool_calls", serialized);
+            push_opt_str(&mut clauses, &mut values, "tool_calls", serialized);
         }
 
         if clauses.is_empty() {

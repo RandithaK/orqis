@@ -596,6 +596,7 @@ impl Drop for SetupFlagGuard {
     }
 }
 
+#[derive(Clone)]
 pub struct ToolRunner {
     pub settings_path: PathBuf,
     pub data_dir: PathBuf,
@@ -604,11 +605,11 @@ pub struct ToolRunner {
     pub snapshots: PathBuf,
     pub sandbox: Arc<PythonSandbox>,
     pub approvals: ApprovalQueue,
-    state: RwLock<RunnerState>,
-    activity: Mutex<VecDeque<ToolActivityView>>,
-    image_hook: RwLock<Option<Arc<dyn ImageHook>>>,
+    state: Arc<RwLock<RunnerState>>,
+    activity: Arc<Mutex<VecDeque<ToolActivityView>>>,
+    image_hook: Arc<RwLock<Option<Arc<dyn ImageHook>>>>,
     sandbox_setting_up: Arc<AtomicBool>,
-    specs_cache: Vec<ToolSpecDef>,
+    specs_cache: Arc<Vec<ToolSpecDef>>,
 }
 
 impl std::fmt::Debug for ToolRunner {
@@ -644,11 +645,11 @@ impl ToolRunner {
             snapshots,
             sandbox,
             approvals,
-            state: RwLock::new(state),
-            activity: Mutex::new(VecDeque::with_capacity(MAX_ACTIVITY)),
-            image_hook: RwLock::new(None),
+            state: Arc::new(RwLock::new(state)),
+            activity: Arc::new(Mutex::new(VecDeque::with_capacity(MAX_ACTIVITY))),
+            image_hook: Arc::new(RwLock::new(None)),
             sandbox_setting_up: Arc::new(AtomicBool::new(false)),
-            specs_cache: specs(),
+            specs_cache: Arc::new(specs()),
         }
     }
 
