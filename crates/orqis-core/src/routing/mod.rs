@@ -1,33 +1,17 @@
-use orqis_protocol::{RouteDecision, RoutingStatsFile};
-use std::collections::HashSet;
-use std::path::PathBuf;
+pub mod adaptive_router;
+pub mod chat_router;
+pub mod residency;
+pub mod static_router;
+pub mod stats;
 
-#[derive(Debug, Default)]
-pub struct RoutingStats {
-    pub path: Option<PathBuf>,
-    pub data: RoutingStatsFile,
-}
-
-impl RoutingStats {
-    pub fn new(path: Option<PathBuf>) -> Self {
-        Self {
-            path,
-            data: RoutingStatsFile::default(),
-        }
-    }
-}
-
-pub fn route_chat(
-    _text: &str,
-    installed: &HashSet<String>,
-    _loaded: &HashSet<String>,
-    _tools: bool,
-) -> Option<RouteDecision> {
-    installed.iter().next().map(|id| RouteDecision {
-        model_id: id.clone(),
-        reason: "default".to_string(),
-        preferred: Some(id.clone()),
-        avoided_switch: false,
-        candidates: vec![id.clone()],
-    })
-}
+pub use adaptive_router::{
+    capability_of, simulate, AdaptiveDecision, AdaptivePlanner, ModelCost, PlanChoice, RoutePlan,
+    StepDemand, PREFER_OWN_S, UNLOAD_S,
+};
+pub use chat_router::{classify, route_chat};
+pub use residency::{
+    make_policy, LruPolicy, ResidencyPolicy, ResidencyState, StaticPolicy, WorkflowAwarePolicy,
+    ALL_POLICIES,
+};
+pub use static_router::{route_static, FALLBACK_ORDER};
+pub use stats::{RoutingStats, ALPHA, DEFAULT_COMPLETION_TOKENS, DEFAULT_PROMPT_TOKENS};
