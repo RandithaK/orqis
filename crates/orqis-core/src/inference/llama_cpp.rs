@@ -881,7 +881,7 @@ impl InferenceProvider for LlamaCppProvider {
 
     fn kill_all_sync(&self) {
         if let Ok(mut guard) = self.servers.lock() {
-            for (_, srv) in guard.iter_mut() {
+            for srv in guard.values_mut() {
                 let _ = srv.child.kill();
             }
         }

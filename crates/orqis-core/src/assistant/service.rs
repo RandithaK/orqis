@@ -2177,6 +2177,7 @@ impl AssistantService {
     }
 
     // ---- /ws/assistant/audio helpers -----------------------------------------------------------
+    #[allow(clippy::result_unit_err)]
     pub async fn authenticate_audio(
         &self,
         hello: AudioClientHello,
@@ -2229,7 +2230,7 @@ impl AssistantService {
     }
 
     pub async fn handle_audio_binary(&self, data: &[u8]) -> Result<(), CoreError> {
-        if data.len() > 6400 || data.len() % 2 != 0 {
+        if data.len() > 6400 || !data.len().is_multiple_of(2) {
             return Err(CoreError::BadRequest("Invalid audio frame".to_string()));
         }
         let muted = self
@@ -2244,9 +2245,11 @@ impl AssistantService {
 
         let count = data.len() / 2;
         let sum_sq: f64 = data
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| {
-                let s = i16::from_le_bytes([c[0], c[1]]) as f64 / 32768.0;
+                let s = i16::from_le_bytes(*c) as f64 / 32768.0;
                 s * s
             })
             .sum();

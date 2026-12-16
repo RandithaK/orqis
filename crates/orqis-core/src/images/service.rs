@@ -32,7 +32,7 @@ pub fn load_image_config() -> Result<ImageConfig, CoreError> {
     crate::config::load_yaml("images.yaml")
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ImageRequest {
     pub prompt: String,
     pub model: Option<String>,
@@ -42,21 +42,6 @@ pub struct ImageRequest {
     pub steps: Option<u32>,
     pub guidance: Option<f64>,
     pub seed: Option<u64>,
-}
-
-impl Default for ImageRequest {
-    fn default() -> Self {
-        Self {
-            prompt: String::new(),
-            model: None,
-            negative_prompt: String::new(),
-            width: None,
-            height: None,
-            steps: None,
-            guidance: None,
-            seed: None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -121,9 +121,9 @@ fn strip_paired_delimiter(text: &str, delim: &str) -> String {
     let dlen = delim.chars().count();
     while i < chars.len() {
         let rem: String = chars[i..].iter().collect();
-        if rem.starts_with(delim) {
-            if let Some(close_rel) = rem[delim.len()..].find(delim) {
-                let inner = &rem[delim.len()..delim.len() + close_rel];
+        if let Some(rest) = rem.strip_prefix(delim) {
+            if let Some(close_rel) = rest.find(delim) {
+                let inner = &rest[..close_rel];
                 if !inner.is_empty() {
                     out.push_str(inner);
                     let consumed_chars = dlen + inner.chars().count() + dlen;
@@ -303,7 +303,7 @@ pub fn strip_wake_phrase(text: &str, phrase: &str, partial: bool) -> Option<Stri
             aliases.push("Hey your kiss".to_string());
         }
     }
-    aliases.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
+    aliases.sort_by_key(|a| std::cmp::Reverse(a.chars().count()));
 
     for alias in aliases {
         let alias_lower = alias.to_lowercase();
@@ -798,16 +798,18 @@ impl SherpaSpeechPipeline {
         let tts = OfflineTts::create(&tts_cfg)
             .ok_or_else(|| CoreError::Other("Failed to initialize Kokoro OfflineTts".to_string()))?;
 
-        let mut vad_cfg = VadModelConfig::default();
-        vad_cfg.silero_vad = SileroVadModelConfig {
-            model: Some(assets_dir.join(VAD_FILE).to_string_lossy().into_owned()),
-            threshold: 0.5,
-            min_silence_duration: 1.0,
-            min_speech_duration: 0.25,
-            window_size: 512,
-            max_speech_duration: 30.0,
+        let vad_cfg = VadModelConfig {
+            silero_vad: SileroVadModelConfig {
+                model: Some(assets_dir.join(VAD_FILE).to_string_lossy().into_owned()),
+                threshold: 0.5,
+                min_silence_duration: 1.0,
+                min_speech_duration: 0.25,
+                window_size: 512,
+                max_speech_duration: 30.0,
+            },
+            sample_rate: 16000,
+            ..Default::default()
         };
-        vad_cfg.sample_rate = 16000;
         let vad = VoiceActivityDetector::create(&vad_cfg, 60.0).ok_or_else(|| {
             CoreError::Other("Failed to initialize Silero VoiceActivityDetector".to_string())
         })?;
@@ -928,12 +930,14 @@ impl SpeechPipeline for SherpaSpeechPipeline {
     }
 
     async fn feed_audio(&self, pcm16: &[u8]) -> Result<(), CoreError> {
-        if pcm16.len() > 6400 || pcm16.len() % 2 != 0 {
+        if pcm16.len() > 6400 || !pcm16.len().is_multiple_of(2) {
             return Err(CoreError::BadRequest("Invalid audio frame".to_string()));
         }
         let samples: Vec<f32> = pcm16
-            .chunks_exact(2)
-            .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| i16::from_le_bytes(*c) as f32 / 32768.0)
             .collect();
 
         let engines_arc = Arc::clone(&self.engines);
@@ -1191,7 +1195,7 @@ impl SpeechPipeline for FakeSpeechPipeline {
     }
 
     async fn feed_audio(&self, pcm16: &[u8]) -> Result<(), CoreError> {
-        if pcm16.len() > 6400 || pcm16.len() % 2 != 0 {
+        if pcm16.len() > 6400 || !pcm16.len().is_multiple_of(2) {
             return Err(CoreError::BadRequest("Invalid audio frame".to_string()));
         }
         Ok(())

@@ -973,8 +973,8 @@ fn read_ansi_z(slice: &[u8]) -> String {
 
 fn read_utf16le_z(slice: &[u8]) -> String {
     let mut units = Vec::new();
-    for chunk in slice.chunks_exact(2) {
-        let u = u16::from_le_bytes([chunk[0], chunk[1]]);
+    for chunk in slice.as_chunks::<2>().0 {
+        let u = u16::from_le_bytes(*chunk);
         if u == 0 {
             break;
         }
@@ -1427,7 +1427,7 @@ fn capture_window_png(
         pixels
     };
 
-    for px in bgra.chunks_exact_mut(4) {
+    for px in bgra.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
         px[3] = 255;
     }

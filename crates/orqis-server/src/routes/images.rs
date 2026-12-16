@@ -53,7 +53,7 @@ pub async fn download_image_model(
     Path(model_id): Path<String>,
 ) -> AppResult<(StatusCode, Json<ImagesStatusView>)> {
     let _ = eng.images.spec(&model_id)?;
-    eng.images.start_download(&model_id);
+    let _ = eng.images.start_download(&model_id)?;
     Ok((StatusCode::ACCEPTED, Json(eng.images.view())))
 }
 
