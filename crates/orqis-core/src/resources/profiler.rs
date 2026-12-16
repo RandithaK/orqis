@@ -209,7 +209,7 @@ impl Profiler {
             .get("ttft_ms")
             .and_then(Value::as_f64)
             .filter(|v| *v > 0.0)
-            .map(|v| v.round() as i64);
+            .map(|v| v.round());
         let tok_s = stats
             .get("tok_s")
             .and_then(Value::as_f64)
@@ -329,7 +329,7 @@ mod tests {
 
         let profiler = Profiler::new(mgr.clone(), monitor, Some(bus), Some("fake-1".to_string()));
         let prof = profiler.profile("small", 192).await.unwrap();
-        assert_eq!(prof.ttft_ms, Some(12));
+        assert_eq!(prof.ttft_ms, Some(12.0));
         assert_eq!(prof.tok_s, Some(50.0));
         assert_eq!(prof.prompt_tok_s, Some(900.0));
         assert_eq!(prof.vram_gb, Some(2.0));

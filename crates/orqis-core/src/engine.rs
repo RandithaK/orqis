@@ -282,7 +282,10 @@ impl Engine {
 
         let (provider, runtime_update_hook): (Arc<dyn InferenceProvider>, RuntimeUpdateHook) =
             if fakes_active() {
-                (Arc::new(FakeProvider::from_env()), Arc::new(|_| {}))
+                (
+                    Arc::new(FakeProvider::from_env().with_provider_kind(initial_rt.provider)),
+                    Arc::new(|_| {}),
+                )
             } else {
                 match initial_rt.provider {
                     ProviderKind::Ollama => {

@@ -110,7 +110,7 @@ pub struct ModelProfile {
     pub warmup_s: Option<f64>,
     pub vram_gb: Option<f64>,
     pub vram_source: Option<String>,
-    pub ttft_ms: Option<i64>,
+    pub ttft_ms: Option<f64>,
     pub tok_s: Option<f64>,
     pub prompt_tok_s: Option<f64>,
     pub completion_tokens: Option<u64>,
