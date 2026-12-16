@@ -82,7 +82,7 @@ fn main() {
                 emit(&WorkerEvent::Released { id });
             }
             WorkerCommand::Quit { id } => {
-                pipe = None;
+                drop(pipe);
                 emit(&WorkerEvent::Bye { id });
                 break;
             }
