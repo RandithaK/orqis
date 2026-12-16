@@ -1,45 +1,17 @@
-use orqis_protocol::{AssistantSettings, AssistantStatusView};
-use std::path::PathBuf;
+pub mod browser;
+pub mod service;
+pub mod speech;
+pub mod tools;
 
-#[derive(Debug)]
-pub struct AssistantService {
-    pub settings_path: PathBuf,
-    pub settings: AssistantSettings,
-}
-
-impl AssistantService {
-    pub fn new(data_dir: PathBuf) -> Self {
-        Self {
-            settings_path: data_dir.join("assistant.json"),
-            settings: AssistantSettings::default(),
-        }
-    }
-
-    pub fn active(&self) -> bool {
-        false
-    }
-
-    pub async fn shutdown(&self) {}
-
-    pub fn status_stub(&self) -> AssistantStatusView {
-        AssistantStatusView {
-            state: "off".to_string(),
-            error: None,
-            session_id: None,
-            turn_id: String::new(),
-            conversation_id: None,
-            voice: false,
-            muted: false,
-            microphone: Default::default(),
-            testing: false,
-            runtime_ready: false,
-            model_ready: false,
-            visual_ready: false,
-            settings: self.settings.clone(),
-            setup: Default::default(),
-            browser: Default::default(),
-            memories: Vec::new(),
-            messages: Vec::new(),
-        }
-    }
-}
+pub use browser::{is_valid_extension_origin, sha256_hex, BrowserBridge, BrowserConnection, BrowserSocketFrame};
+pub use service::{AssistantDeps, AssistantService, AudioConnection, AudioOutgoingFrame};
+#[cfg(feature = "test-fakes")]
+pub use speech::FakeSpeechPipeline;
+pub use speech::{
+    clean_transcript, encode_pcm16_wav, minimal_silence_wav_base64, spoken_text, strip_wake_phrase,
+    wake_aliases, SentencePieceModel, SherpaSpeechPipeline, SpeechEvent, ASR_FILES, ASR_FOLDER,
+    ASR_MODEL, ASR_SOURCE, KWS_FOLDER, TTS_FOLDER, TTS_RULES, VAD_FILE,
+};
+#[cfg(feature = "test-fakes")]
+pub use tools::FakeDesktopBackend;
+pub use tools::{assistant_tool_specs, needs_approval, validate_args, AssistantTools};
