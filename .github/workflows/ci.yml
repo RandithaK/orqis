@@ -94,18 +94,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
       - name: Cache sherpa-onnx prebuilt libs
         uses: actions/cache@v4
         with:
           path: target/sherpa-onnx-prebuilt
-          key: sherpa-onnx-v2.0.4-${{ runner.os }}-${{ runner.arch }}
-      - uses: Swatinem/rust-cache@v2
+          key: sherpa-onnx-v2.0.4-${{ runner.os }}-${{ runner.arch }}-v2
       - name: Ensure sherpa-onnx prebuilt libs match Cargo fingerprint
         shell: bash
         run: |
-          if [ ! -d target/sherpa-onnx-prebuilt ] || [ -z "$(find target/sherpa-onnx-prebuilt -type f \( -name '*sherpa-onnx-c-api*' \) 2>/dev/null)" ]; then
-            echo "sherpa-onnx-prebuilt missing; invalidating sherpa-onnx-sys cache"
-            rm -rf target/*/build/sherpa-onnx-sys* target/*/.fingerprint/sherpa-onnx-sys* target/*/deps/*sherpa_onnx*
+          if [ ! -d target/sherpa-onnx-prebuilt ] || [ -z "$(find target/sherpa-onnx-prebuilt -type f -name '*sherpa-onnx-c-api*' 2>/dev/null)" ]; then
+            echo "sherpa-onnx-prebuilt missing or incomplete; resetting prebuilt dir and sherpa-onnx-sys cache"
+            rm -rf target/sherpa-onnx-prebuilt target/*/build/sherpa-onnx-sys* target/*/.fingerprint/sherpa-onnx-sys* target/*/deps/*sherpa_onnx*
           fi
       - name: Check workspace
         run: cargo check --workspace --all-targets
