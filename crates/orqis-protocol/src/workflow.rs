@@ -3,9 +3,10 @@ use serde_json::Value;
 
 use crate::storage::{Attachment, ToolCallEntry};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StepStatus {
+    #[default]
     Pending,
     Loading,
     Running,
@@ -14,12 +15,6 @@ pub enum StepStatus {
     Failed,
     Skipped,
     Cancelled,
-}
-
-impl Default for StepStatus {
-    fn default() -> Self {
-        Self::Pending
-    }
 }
 
 impl StepStatus {
@@ -37,21 +32,16 @@ impl StepStatus {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RunStatus {
+    #[default]
     Planning,
     Running,
     Awaiting,
     Done,
     Failed,
     Stopped,
-}
-
-impl Default for RunStatus {
-    fn default() -> Self {
-        Self::Planning
-    }
 }
 
 impl RunStatus {
