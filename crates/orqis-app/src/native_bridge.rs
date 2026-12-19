@@ -131,7 +131,7 @@ pub fn reveal_in_folder(raw_path: &str) -> Result<(), String> {
             .arg(arg)
             .spawn()
             .map_err(|e| format!("Failed to launch explorer: {e}"))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
@@ -141,7 +141,7 @@ pub fn reveal_in_folder(raw_path: &str) -> Result<(), String> {
             .arg(path)
             .spawn()
             .map_err(|e| format!("Failed to reveal in Finder: {e}"))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
