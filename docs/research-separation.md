@@ -1,31 +1,18 @@
 # Product and research separation
 
-Orqis contains the local AI product: Studio, its API and runtime, agents, routing, tools,
-models, voice and image generation. Research experiments and experimental scheduling
-algorithms are maintained separately and are not part of this repository.
+Orqis contains the local AI product: Studio (`orqis-studio`), the Axum/core engine (`orqis-server`, `orqis-core`, `orqis-engine`), agents, routing, tools, models, voice, and ONNX image generation (`orqis-image-worker`). Research experiments are maintained separately.
 
-## What stays in Orqis
+During the initial separation, research material was moved into a sibling `Orqis Research/` folder outside this Git repository and must be backed up or versioned separately. A fresh product clone does not need it.
 
-- The routing cost model (`routing/cost_model.py`): model speeds, switch costs, VRAM fit,
-  plan estimates and the static-routing baseline simulation.
-- Built-in routers: `static` (each agent's own model) and `greedy` (the quickest model for
-  each step on its own, counting load time).
-- Built-in residency policies: `lru` and `static`.
-- Learned speeds, profiling, preloading, the scheduler and their tests.
+| Previous product path | Research workspace path |
+|---|---|
+| `experiments/` including existing results | `experiments/` |
+| `packages/orqis_core/bench/` *(pre-Rust Python tree)* | `packages/orqis_research/bench/` |
+| `apps/api/routes/experiments.py` *(pre-Rust Python tree)* | `packages/orqis_research/api/routes.py` |
+| `tests/test_bench.py`, `tests/test_experiments_api.py` | `tests/` |
+| Research Lab pages and store | `archive/desktop/` |
+| Original README with measurements and benchmark notes | `archive/product-readme-before-extraction.md` |
 
-## Extension points
+The product codebase in `crates/` does not import any research modules, and `Packager.toml` packages only product crates, configs, and runtime libraries. Adaptive routing, residency policies, profiling, and their tests stay in Orqis (`crates/orqis-core`) because they power normal product behavior.
 
-Routers and residency policies are discovered through Python entry points
-(`orqis.routers` and `orqis.residency_policies`; see `packages/orqis_core/plugins.py`).
-A package installed in the same environment can add them by name; the Orchestration page
-and `/api/orchestration` list whatever is installed. If a saved setting names a router or
-policy that isn't installed, Orqis logs a warning and uses `greedy` or `lru`.
-
-## Research workspace
-
-Benchmark suites, experiment runners, results and experimental routers live in a separate
-research workspace that depends on this package. A fresh product clone does not need it.
-
-Old engine and installer builds that bundled earlier research code are not part of this
-repository. `npm run dist` rebuilds the engine before packaging, so it cannot silently
-reuse an older bundle.
+The original Python/FastAPI and Electron/React product implementation is archived under [`legacy/`](../legacy/README.md) for reference. Local models, `.orqis/`, Cargo `target/`, and packaging outputs stay gitignored.
