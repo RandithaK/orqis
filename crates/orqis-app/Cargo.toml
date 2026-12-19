@@ -45,3 +45,10 @@ rodio = { workspace = true }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+orqis-core = { path = "../orqis-core", features = ["test-fakes"] }
+orqis-server = { path = "../orqis-server", features = ["test-fakes"] }
+orqis-protocol = { path = "../orqis-protocol" }
+orqis-ui-kit = { path = "../orqis-ui-kit" }
+axum = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
