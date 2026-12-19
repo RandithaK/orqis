@@ -8,6 +8,7 @@ members = [
     "crates/orqis-server",
     "crates/orqis-engine",
     "crates/orqis-ui-kit",
+    "crates/orqis-app",
 ]
 
 [workspace.package]
