@@ -112,6 +112,10 @@ jobs:
             echo "sherpa-onnx-prebuilt missing or incomplete; resetting prebuilt dir and sherpa-onnx-sys cache"
             rm -rf target/sherpa-onnx-prebuilt target/*/build/sherpa-onnx-sys* target/*/.fingerprint/sherpa-onnx-sys* target/*/deps/*sherpa_onnx*
           fi
+          if [ -d target/sherpa-onnx-prebuilt ]; then
+            mkdir -p target/debug
+            find target/sherpa-onnx-prebuilt \( -type f -o -type l \) \( -name '*.so*' -o -name '*.dylib' -o -name '*.dll' \) -exec cp -RPf {} target/debug/ \; 2>/dev/null || true
+          fi
       - name: Check workspace
         run: cargo check --workspace --all-targets
       - name: Check workspace (test-fakes)
@@ -122,10 +126,11 @@ jobs:
         run: cargo clippy -p orqis-engine -p orqis-server -p orqis-core --all-targets --features test-fakes -- -D warnings
       - name: Cargo unit tests
         run: cargo test --workspace
-      - name: Build orqis-engine (test-fakes) & orqis-image-worker
+      - name: Build orqis-engine (test-fakes), orqis-image-worker & orqis-studio
         run: |
           cargo build -p orqis-engine --features test-fakes
           cargo build -p orqis-image-worker
+          cargo build -p orqis-app --bin orqis-studio
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

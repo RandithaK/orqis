@@ -1,9 +1,12 @@
 use gpui::{
-    div, prelude::FluentBuilder as _, px, App, CursorStyle, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement, SharedString, StatefulInteractiveElement as _, Styled, Window,
-    WindowControlArea,
+    div, prelude::FluentBuilder as _, px, App, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement, SharedString, Styled, Window, WindowControlArea,
 };
-use orqis_ui_kit::{icon, rgb_u8, OrqisIcon, OrqisTheme};
+#[cfg(not(target_os = "macos"))]
+use gpui::{CursorStyle, StatefulInteractiveElement as _};
+#[cfg(not(target_os = "macos"))]
+use orqis_ui_kit::rgb_u8;
+use orqis_ui_kit::{icon, OrqisIcon, OrqisTheme};
 
 use crate::stores::{AppStores, PageId, WorkspaceMode};
 
@@ -43,7 +46,11 @@ impl TitleBar {
         (page.label().into(), crumb)
     }
 
-    pub fn render(&self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    pub fn render(
+        &self,
+        #[cfg_attr(target_os = "macos", allow(unused_variables))] window: &mut Window,
+        cx: &mut App,
+    ) -> impl IntoElement {
         let theme = OrqisTheme::try_global(cx).cloned().unwrap_or_default();
         let page = self.stores.app.read(cx).page;
         let (root_label, sub_crumb) = self.breadcrumb_parts(cx);
@@ -157,9 +164,6 @@ impl TitleBar {
 
             header.child(controls)
         };
-
-        #[cfg(target_os = "macos")]
-        let _ = window;
 
         header
     }
