@@ -1,22 +1,27 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-.env
-.env.*
-!.env.example
-.pytest_cache/
-.ruff_cache/
+# Rust / Cargo
+/target/
+target/
+**/*.rs.bk
+*.pdb
+
+# Packaging & release outputs
+*.exe
+*.msi
+*.deb
+*.rpm
+*.AppImage
+*.dmg
+*.zip
+*.tar.gz
+SHA256SUMS.txt
+*.sha256
+/dist/
+dist/
+/pack/
+pack/
 
 # Orqis local data (db, profiles, snapshots, sandbox venv)
 .orqis/
-
-# Node / Electron
-node_modules/
-dist/
-out/
 
 # Local model weights & runtime binaries
 models/*
@@ -33,19 +38,28 @@ runtime/*
 Thumbs.db
 .vscode/
 .idea/
+.env
+.env.*
+!.env.example
 
-# Installer build (scripts/build-engine.ps1, npm run dist)
-apps/desktop/build/engine/
-apps/desktop/build/.cache/
-
-# Rust / Cargo & Packaging
-/target/
-**/*.rs.bk
-*.pdb
-*.AppImage
-*.deb
-*.rpm
-*.dmg
-*.msi
-SHA256SUMS.txt
-*.sha256
+# Legacy Python / Electron runtime & build artifacts
+legacy/**/__pycache__/
+legacy/**/*.py[cod]
+legacy/**/*.egg-info/
+legacy/.venv/
+legacy/venv/
+legacy/.pytest_cache/
+legacy/.ruff_cache/
+legacy/apps/desktop/node_modules/
+legacy/apps/desktop/dist/
+legacy/apps/desktop/out/
+legacy/apps/desktop/build/engine/
+legacy/apps/desktop/build/.cache/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+out/
