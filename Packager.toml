@@ -1,0 +1,46 @@
+productName = "Orqis Studio"
+identifier = "app.orqis.studio"
+version = "0.1.0"
+authors = ["Orqis Contributors"]
+description = "Local-first AI studio with chat, autonomous multi-agent workflows, image generation, and voice/vision desktop assistant."
+copyright = "Copyright 2026 Orqis contributors"
+licenseFile = "LICENSE"
+outDir = "dist"
+binariesDir = "target/release"
+icons = [
+  "assets/brand/icon.png",
+  "assets/brand/icon.ico",
+  "assets/brand/icon.icns",
+]
+
+[[binaries]]
+path = "orqis-studio"
+main = true
+
+[[binaries]]
+path = "orqis-image-worker"
+main = false
+
+resources = [
+  { src = "configs", target = "configs" },
+  { src = "apps/browser-extension", target = "browser-extension" },
+  { src = "LICENSE", target = "LICENSE" },
+  { src = "NOTICE", target = "NOTICE" },
+  { src = "runtime/onnxruntime", target = "runtime/onnxruntime" },
+  { src = "runtime/sherpa/*", target = "" },
+]
+
+[deb]
+section = "utils"
+priority = "optional"
+depends = ["libc6", "libfontconfig1", "libxkbcommon0", "libvulkan1"]
+
+[nsis]
+installMode = "currentUser"
+installerIcon = "assets/brand/icon.ico"
+
+[wix]
+language = 1033
+
+[macos]
+minimumSystemVersion = "13.0"
