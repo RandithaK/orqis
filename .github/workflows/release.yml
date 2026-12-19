@@ -268,7 +268,13 @@ jobs:
               throw 'Failed to parse version from Cargo.toml'
           }
 
-          cargo packager --release --config Packager.toml --formats nsis,wix --binaries-dir $relDir --out-dir $outDir
+          New-Item -ItemType Directory -Force -Path 'target/release' | Out-Null
+          Copy-Item "$relDir/orqis-studio.exe", "$relDir/orqis-image-worker.exe" -Destination 'target/release' -Force
+          Get-ChildItem -Path 'runtime/sherpa' -Filter '*.dll' -File -ErrorAction SilentlyContinue | ForEach-Object {
+              Copy-Item -LiteralPath $_.FullName -Destination 'target/release' -Force
+          }
+
+          cargo packager --release --config Packager.toml --formats nsis,wix --target $target --binaries-dir $relDir --out-dir $outDir
 
           $zipStage = "dist-stage/Orqis-Studio-$version-windows-$arch"
           New-Item -ItemType Directory -Force -Path $zipStage | Out-Null
@@ -310,10 +316,14 @@ jobs:
 
           VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")"
 
+          mkdir -p target/release
+          cp -Pf "${REL_DIR}/orqis-studio" "${REL_DIR}/orqis-image-worker" target/release/
+          cp -RPf runtime/sherpa/* target/release/ 2>/dev/null || true
+
           export APPIMAGE_EXTRACT_AND_RUN=1
           export NO_STRIP=1
-          export LD_LIBRARY_PATH="${PWD}/${REL_DIR}:${PWD}/runtime/sherpa:${LD_LIBRARY_PATH:-}"
-          cargo packager --release --config Packager.toml --formats deb,appimage --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
+          export LD_LIBRARY_PATH="${PWD}/target/release:${PWD}/${REL_DIR}:${PWD}/runtime/sherpa:${LD_LIBRARY_PATH:-}"
+          cargo packager --release --config Packager.toml --formats deb,appimage --target "$TARGET" --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
 
           RPM_ARCH="amd64"
           if [ "$ARCH" = "arm64" ]; then
@@ -385,7 +395,11 @@ jobs:
 
           VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")"
 
-          cargo packager --release --config Packager.toml --formats app,dmg --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
+          mkdir -p target/release
+          cp -Pf "${REL_DIR}/orqis-studio" "${REL_DIR}/orqis-image-worker" target/release/
+          cp -RPf runtime/sherpa/* target/release/ 2>/dev/null || true
+
+          cargo packager --release --config Packager.toml --formats app,dmg --target "$TARGET" --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
 
           APP_BUNDLE="$(find "$OUT_DIR" -maxdepth 2 -name '*.app' -print -quit)"
           if [ -z "$APP_BUNDLE" ]; then
