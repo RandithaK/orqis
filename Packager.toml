@@ -13,6 +13,14 @@ icons = [
   "assets/brand/icon.ico",
   "assets/brand/icon.icns",
 ]
+resources = [
+  { src = "configs", target = "configs" },
+  { src = "apps/browser-extension", target = "browser-extension" },
+  { src = "LICENSE", target = "LICENSE" },
+  { src = "NOTICE", target = "NOTICE" },
+  { src = "runtime/onnxruntime", target = "runtime/onnxruntime" },
+  { src = "runtime/sherpa/*", target = "." },
+]
 
 [[binaries]]
 path = "orqis-studio"
@@ -22,26 +30,17 @@ main = true
 path = "orqis-image-worker"
 main = false
 
-resources = [
-  { src = "configs", target = "configs" },
-  { src = "apps/browser-extension", target = "browser-extension" },
-  { src = "LICENSE", target = "LICENSE" },
-  { src = "NOTICE", target = "NOTICE" },
-  { src = "runtime/onnxruntime", target = "runtime/onnxruntime" },
-  { src = "runtime/sherpa/*", target = "" },
-]
-
 [deb]
 section = "utils"
 priority = "optional"
 depends = ["libc6", "libfontconfig1", "libxkbcommon0", "libvulkan1"]
 
 [nsis]
-install-mode = "currentUser"
+installMode = "currentUser"
 installer-icon = "assets/brand/icon.ico"
 
 [wix]
-language = 1033
+languages = ["en-US"]
 
 [macos]
 minimum-system-version = "13.0"
