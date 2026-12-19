@@ -38,5 +38,14 @@ Thumbs.db
 apps/desktop/build/engine/
 apps/desktop/build/.cache/
 
-# Rust / Cargo
+# Rust / Cargo & Packaging
 /target/
+**/*.rs.bk
+*.pdb
+*.AppImage
+*.deb
+*.rpm
+*.dmg
+*.msi
+SHA256SUMS.txt
+*.sha256
