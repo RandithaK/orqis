@@ -9,6 +9,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -19,6 +20,7 @@ const EXT_ORIGIN: &str = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
 const CLIENT_HEADER: &str = "tier2-e2e";
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+static USED_PORTS: OnceLock<Mutex<HashSet<u16>>> = OnceLock::new();
 
 struct TempTestDir {
     path: PathBuf,
@@ -67,81 +69,88 @@ impl EngineProcess {
         fs::create_dir_all(&models_dir).expect("create models_dir");
         fs::create_dir_all(&config_dir).expect("create config_dir");
 
-        let port = free_port();
-        let log_path = workdir.join(format!("orqis-engine-{port}.log"));
-        let stdout_file = File::create(&log_path).expect("create engine log file");
-        let stderr_file = stdout_file.try_clone().expect("clone engine log file");
-
-        let mut cmd = Command::new(engine_bin_path());
-        cmd.arg("--host")
-            .arg("127.0.0.1")
-            .arg("--port")
-            .arg(port.to_string())
-            .args(extra_args)
-            .env("ORQIS_DATA_DIR", &data_dir)
-            .env("ORQIS_MODELS_DIR", &models_dir)
-            .env("ORQIS_CONFIG_DIR", &config_dir)
-            .env("ORQIS_BACKEND_PORT", port.to_string())
-            .env("ORQIS_TEST_FAKES", "1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(stdout_file))
-            .stderr(Stdio::from(stderr_file));
-
-        for (k, v) in extra_env {
-            cmd.env(k, v);
-        }
-
-        let mut child = cmd.spawn().expect("spawn orqis-engine subprocess");
-        let base_url = format!("http://127.0.0.1:{port}");
-        let ws_base_url = format!("ws://127.0.0.1:{port}");
-
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(2))
             .build()
             .expect("build reqwest client");
 
-        let deadline = Instant::now() + Duration::from_secs(25);
-        #[allow(unused_assignments)]
-        let mut last_err = String::new();
-        loop {
-            if let Some(status) = child.try_wait().expect("poll engine child") {
-                let log = fs::read_to_string(&log_path).unwrap_or_default();
-                panic!(
-                    "orqis-engine exited early with {status} before /api/health ready.\nLog:\n{log}"
-                );
+        'attempt: for attempt in 1..=5 {
+            let port = free_port();
+            let log_path = workdir.join(format!("orqis-engine-{port}.log"));
+            let stdout_file = File::create(&log_path).expect("create engine log file");
+            let stderr_file = stdout_file.try_clone().expect("clone engine log file");
+
+            let mut cmd = Command::new(engine_bin_path());
+            cmd.arg("--host")
+                .arg("127.0.0.1")
+                .arg("--port")
+                .arg(port.to_string())
+                .args(extra_args)
+                .env("ORQIS_DATA_DIR", &data_dir)
+                .env("ORQIS_MODELS_DIR", &models_dir)
+                .env("ORQIS_CONFIG_DIR", &config_dir)
+                .env("ORQIS_BACKEND_PORT", port.to_string())
+                .env("ORQIS_TEST_FAKES", "1")
+                .stdin(Stdio::null())
+                .stdout(Stdio::from(stdout_file))
+                .stderr(Stdio::from(stderr_file));
+
+            for (k, v) in extra_env {
+                cmd.env(k, v);
             }
-            match client.get(format!("{base_url}/api/health")).send().await {
-                Ok(resp) if resp.status().is_success() => {
-                    let body: Value = resp.json().await.expect("parse /api/health JSON");
-                    assert_eq!(body["status"], "ok");
-                    assert!(
-                        body["version"].as_str().is_some_and(|v| !v.is_empty()),
-                        "expected non-empty version in /api/health: {body}"
+
+            let mut child = cmd.spawn().expect("spawn orqis-engine subprocess");
+            let base_url = format!("http://127.0.0.1:{port}");
+            let ws_base_url = format!("ws://127.0.0.1:{port}");
+
+            let deadline = Instant::now() + Duration::from_secs(25);
+            #[allow(unused_assignments)]
+            let mut last_err = String::new();
+            loop {
+                if let Some(status) = child.try_wait().expect("poll engine child") {
+                    let log = fs::read_to_string(&log_path).unwrap_or_default();
+                    if attempt < 5 && is_addr_in_use(&log) {
+                        continue 'attempt;
+                    }
+                    panic!(
+                        "orqis-engine exited early with {status} before /api/health ready.\nLog:\n{log}"
                     );
-                    break;
                 }
-                Ok(resp) => {
-                    last_err = format!("HTTP {}", resp.status());
+                match client.get(format!("{base_url}/api/health")).send().await {
+                    Ok(resp) if resp.status().is_success() => {
+                        let body: Value = resp.json().await.expect("parse /api/health JSON");
+                        assert_eq!(body["status"], "ok");
+                        assert!(
+                            body["version"].as_str().is_some_and(|v| !v.is_empty()),
+                            "expected non-empty version in /api/health: {body}"
+                        );
+                        return Self {
+                            child,
+                            base_url,
+                            ws_base_url,
+                            log_path,
+                        };
+                    }
+                    Ok(resp) => {
+                        last_err = format!("HTTP {}", resp.status());
+                    }
+                    Err(err) => {
+                        last_err = err.to_string();
+                    }
                 }
-                Err(err) => {
-                    last_err = err.to_string();
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let log = fs::read_to_string(&log_path).unwrap_or_default();
+                    panic!(
+                        "Timed out waiting for {base_url}/api/health ({last_err}).\nLog:\n{log}"
+                    );
                 }
+                tokio::time::sleep(Duration::from_millis(100)).await;
             }
-            if Instant::now() >= deadline {
-                let _ = child.kill();
-                let _ = child.wait();
-                let log = fs::read_to_string(&log_path).unwrap_or_default();
-                panic!("Timed out waiting for {base_url}/api/health ({last_err}).\nLog:\n{log}");
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
         }
 
-        Self {
-            child,
-            base_url,
-            ws_base_url,
-            log_path,
-        }
+        unreachable!("exhausted port retry attempts")
     }
 
     fn ws_url(&self, path: &str) -> String {
@@ -294,9 +303,26 @@ fn find_node_bin() -> PathBuf {
     );
 }
 
+fn is_addr_in_use(log: &str) -> bool {
+    let lower = log.to_ascii_lowercase();
+    lower.contains("address already in use")
+        || lower.contains("os error 98")
+        || lower.contains("os error 10048")
+        || lower.contains("os error 48")
+}
+
 fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
-    listener.local_addr().expect("read local addr").port()
+    let used = USED_PORTS.get_or_init(|| Mutex::new(HashSet::new()));
+    for _ in 0..64 {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let port = listener.local_addr().expect("read local addr").port();
+        drop(listener);
+        let mut guard = used.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.insert(port) {
+            return port;
+        }
+    }
+    panic!("Failed to allocate a unique ephemeral port after 64 attempts");
 }
 
 fn seed_configs_dir(target: &Path) {

@@ -18,12 +18,17 @@ fn event_bus_names_and_roundtrips() {
     assert_eq!(PUBLISHED_EVENT_TYPES.len(), 50);
 
     let unique: HashSet<&str> = PUBLISHED_EVENT_TYPES.iter().copied().collect();
-    assert_eq!(unique.len(), 50, "PUBLISHED_EVENT_TYPES must have no duplicates");
+    assert_eq!(
+        unique.len(),
+        50,
+        "PUBLISHED_EVENT_TYPES must have no duplicates"
+    );
     assert!(!unique.contains("hello"));
 
     // Every published event name maps through EventKind::from_name and serde roundtrips
     for name in PUBLISHED_EVENT_TYPES {
-        let kind = EventKind::from_name(name).unwrap_or_else(|| panic!("missing EventKind for {name}"));
+        let kind =
+            EventKind::from_name(name).unwrap_or_else(|| panic!("missing EventKind for {name}"));
         assert_eq!(kind.as_str(), name);
         let serialized = serde_json::to_string(&kind).unwrap();
         assert_eq!(serialized, format!("\"{name}\""));
@@ -37,7 +42,11 @@ fn event_bus_names_and_roundtrips() {
     assert_eq!(EventKind::from_name("nonexistent.event"), None);
 
     // Event wire format {"type", "ts", "data"}
-    let ev = Event::new("chat.delta", json!({"message_id": "m1", "delta": "hi"}), 1234.5);
+    let ev = Event::new(
+        "chat.delta",
+        json!({"message_id": "m1", "delta": "hi"}),
+        1234.5,
+    );
     let raw = serde_json::to_string(&ev).unwrap();
     let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(v["type"], "chat.delta");
@@ -77,10 +86,26 @@ fn event_bus_names_and_roundtrips() {
 #[test]
 fn domain_error_status_codes_and_api_body() {
     let cases = [
-        (DomainError::validation("bad field"), ErrorKind::Validation422, 422),
-        (DomainError::bad_request("bad req"), ErrorKind::BadRequest400, 400),
-        (DomainError::forbidden("denied"), ErrorKind::Forbidden403, 403),
-        (DomainError::not_found("missing"), ErrorKind::NotFound404, 404),
+        (
+            DomainError::validation("bad field"),
+            ErrorKind::Validation422,
+            422,
+        ),
+        (
+            DomainError::bad_request("bad req"),
+            ErrorKind::BadRequest400,
+            400,
+        ),
+        (
+            DomainError::forbidden("denied"),
+            ErrorKind::Forbidden403,
+            403,
+        ),
+        (
+            DomainError::not_found("missing"),
+            ErrorKind::NotFound404,
+            404,
+        ),
         (DomainError::conflict("busy"), ErrorKind::Conflict409, 409),
         (DomainError::internal("boom"), ErrorKind::Internal500, 500),
     ];
@@ -295,7 +320,10 @@ fn dto_validation_and_roundtrips() {
         error: None,
     };
     let rpc_s = serde_json::to_string(&rpc).unwrap();
-    assert_eq!(serde_json::from_str::<BrowserRpcResponse>(&rpc_s).unwrap(), rpc);
+    assert_eq!(
+        serde_json::from_str::<BrowserRpcResponse>(&rpc_s).unwrap(),
+        rpc
+    );
 
     // Workflow DTO roundtrip
     let wf = Workflow {

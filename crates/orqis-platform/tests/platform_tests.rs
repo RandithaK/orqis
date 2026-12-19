@@ -2,8 +2,8 @@ use std::process::{Child, Command, Stdio};
 
 use orqis_platform::{
     cpu_name, cpu_temperature, create_child_guard, create_desktop_backend, create_gpu_backend,
-    pid_exists, vram_margin_gb, DesktopAction, DesktopBackend, GpuBackend, GpuReading, NullGpu,
-    PlatformError, StubChildGuard, StubDesktopBackend, ChildGuard,
+    pid_exists, vram_margin_gb, ChildGuard, DesktopAction, DesktopBackend, GpuBackend, GpuReading,
+    NullGpu, PlatformError, StubChildGuard, StubDesktopBackend,
 };
 
 fn spawn_sleeper() -> Child {
@@ -97,11 +97,26 @@ fn child_guard_assign_close_and_drop_cleanup() {
 fn desktop_backend_construction_and_invariants() {
     let stub = StubDesktopBackend;
     stub.set_protected_pids(vec![1]);
-    assert!(matches!(stub.list_apps(), Err(PlatformError::Unsupported(_))));
-    assert!(matches!(stub.launch_app("x"), Err(PlatformError::Unsupported(_))));
-    assert!(matches!(stub.list_windows(), Err(PlatformError::Unsupported(_))));
-    assert!(matches!(stub.focus_window("1"), Err(PlatformError::Unsupported(_))));
-    assert!(matches!(stub.inspect_window("1"), Err(PlatformError::Unsupported(_))));
+    assert!(matches!(
+        stub.list_apps(),
+        Err(PlatformError::Unsupported(_))
+    ));
+    assert!(matches!(
+        stub.launch_app("x"),
+        Err(PlatformError::Unsupported(_))
+    ));
+    assert!(matches!(
+        stub.list_windows(),
+        Err(PlatformError::Unsupported(_))
+    ));
+    assert!(matches!(
+        stub.focus_window("1"),
+        Err(PlatformError::Unsupported(_))
+    ));
+    assert!(matches!(
+        stub.inspect_window("1"),
+        Err(PlatformError::Unsupported(_))
+    ));
     assert!(matches!(
         stub.validate_control("1", "s1", "e1"),
         Err(PlatformError::Unsupported(_))
@@ -124,14 +139,14 @@ fn desktop_backend_construction_and_invariants() {
 
     // list_apps should either succeed or cleanly return Unsupported/PermissionDenied
     match desktop.list_apps() {
-        Ok(_)
-        | Err(PlatformError::Unsupported(_))
-        | Err(PlatformError::PermissionDenied(_)) => {}
+        Ok(_) | Err(PlatformError::Unsupported(_)) | Err(PlatformError::PermissionDenied(_)) => {}
         Err(other) => panic!("unexpected list_apps error: {other}"),
     }
 
     // Invalid window id must fail cleanly with NotFound / Unsupported / PermissionDenied
-    let err = desktop.inspect_window("not-a-valid-window-id-999999").unwrap_err();
+    let err = desktop
+        .inspect_window("not-a-valid-window-id-999999")
+        .unwrap_err();
     assert!(
         matches!(
             err,
