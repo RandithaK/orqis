@@ -211,11 +211,7 @@ impl ResourceMonitor {
                 } else {
                     sys.used_memory()
                 };
-                (
-                    cpu,
-                    used as f64 / (GIB as f64),
-                    total as f64 / (GIB as f64),
-                )
+                (cpu, used as f64 / (GIB as f64), total as f64 / (GIB as f64))
             }
             Err(_) => (0.0, 0.0, 0.0),
         };
@@ -343,10 +339,7 @@ mod tests {
         assert_eq!(s.gpu_temp_c, Some(61.0));
         assert_eq!(s.gpu_power_w, Some(55.5));
         assert_eq!(s.gpu_processes.len(), 1);
-        assert_eq!(
-            s.gpu_processes[0].name.as_deref(),
-            Some("llama-server.exe")
-        );
+        assert_eq!(s.gpu_processes[0].name.as_deref(), Some("llama-server.exe"));
 
         let info = mon.system_info();
         assert_eq!(info.gpu.as_ref().unwrap().name, "Fake RTX");

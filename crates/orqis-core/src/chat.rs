@@ -1,7 +1,5 @@
 use crate::agents::{run_agent_loop, AgentLoopContext, ModelHost, ToolHost};
-use crate::context::{
-    chat_system_prompt, format_attachments, trim_chat_history, truncate_chars,
-};
+use crate::context::{chat_system_prompt, format_attachments, trim_chat_history, truncate_chars};
 use crate::events::EventBus;
 use crate::history::{ConversationStore, MessagePatch, NewMessageFields};
 use crate::routing::route_chat;
@@ -324,13 +322,7 @@ impl ChatService {
         let mut guard = self.active_chat.lock().unwrap_or_else(|e| e.into_inner());
         let handle = tokio::spawn(async move {
             this.run_turn(
-                conv_id,
-                msg_id,
-                model_id,
-                thinking,
-                use_tools,
-                project_id,
-                cancel_rx,
+                conv_id, msg_id, model_id, thinking, use_tools, project_id, cancel_rx,
             )
             .await;
         });
@@ -474,11 +466,7 @@ impl ChatService {
 
         let rec = deps.models.get_model(model_id)?;
         let max_tokens = if thinking { 4096 } else { 2048 };
-        let tools_opt = if use_tools {
-            deps.tools.clone()
-        } else {
-            None
-        };
+        let tools_opt = if use_tools { deps.tools.clone() } else { None };
         let project = match project_id {
             Some(pid) => deps.store.project(pid)?,
             None => None,
@@ -516,10 +504,7 @@ impl ChatService {
             assistant: false,
         };
 
-        let max_rounds = tools_opt
-            .as_ref()
-            .map(|t| t.max_tool_steps())
-            .unwrap_or(0);
+        let max_rounds = tools_opt.as_ref().map(|t| t.max_tool_steps()).unwrap_or(0);
         let provider = deps.models.provider();
         let tool_exec = tools_opt.as_ref().map(|t| t.as_executor());
         let bus = deps.bus.clone();

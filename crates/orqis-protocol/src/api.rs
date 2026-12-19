@@ -449,9 +449,7 @@ impl RenameConversationBody {
     pub fn validate(&self) -> Result<(), DomainError> {
         let len = self.title.chars().count();
         if !(1..=120).contains(&len) {
-            return Err(DomainError::validation(
-                "title must be 1..=120 characters",
-            ));
+            return Err(DomainError::validation("title must be 1..=120 characters"));
         }
         Ok(())
     }
@@ -491,9 +489,7 @@ impl ProjectCreateBody {
         }
         if let Some(f) = &self.folder {
             if f.chars().count() > 1000 {
-                return Err(DomainError::validation(
-                    "folder must be <= 1000 characters",
-                ));
+                return Err(DomainError::validation("folder must be <= 1000 characters"));
             }
         }
         if self.description.chars().count() > 500 {
@@ -532,9 +528,7 @@ impl ProjectUpdateBody {
         }
         if let Some(f) = &self.folder {
             if f.chars().count() > 1000 {
-                return Err(DomainError::validation(
-                    "folder must be <= 1000 characters",
-                ));
+                return Err(DomainError::validation("folder must be <= 1000 characters"));
             }
         }
         if let Some(d) = &self.description {
@@ -1282,9 +1276,7 @@ impl AssistantTurnBody {
     pub fn validate(&self) -> Result<(), DomainError> {
         let len = self.text.chars().count();
         if !(1..=12_000).contains(&len) {
-            return Err(DomainError::validation(
-                "text must be 1..=12000 characters",
-            ));
+            return Err(DomainError::validation("text must be 1..=12000 characters"));
         }
         Ok(())
     }

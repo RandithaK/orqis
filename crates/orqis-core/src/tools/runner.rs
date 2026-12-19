@@ -363,14 +363,8 @@ pub fn describe_call(name: &str, args: &Value) -> (String, String) {
             (format!("Write {path}"), detail)
         }
         "edit_file" => {
-            let old = args
-                .get("old_text")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let new = args
-                .get("new_text")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let old = args.get("old_text").and_then(|v| v.as_str()).unwrap_or("");
+            let new = args.get("new_text").and_then(|v| v.as_str()).unwrap_or("");
             (
                 format!("Edit {path}"),
                 format!(
@@ -391,7 +385,10 @@ pub fn describe_call(name: &str, args: &Value) -> (String, String) {
         }
         "run_command" => {
             let cmd = arg_str(args, "command", "");
-            (format!("Run: {cmd}"), "Runs in the workspace folder.".to_string())
+            (
+                format!("Run: {cmd}"),
+                "Runs in the workspace folder.".to_string(),
+            )
         }
         "read_file" | "list_directory" | "inspect_table" => {
             let label = capitalize_first(&name.replace('_', " "));
@@ -413,7 +410,10 @@ pub fn describe_call(name: &str, args: &Value) -> (String, String) {
             let suffix = contains
                 .map(|c| format!(" containing '{c}'"))
                 .unwrap_or_default();
-            (format!("Search for {pattern}"), format!("in {path}{suffix}"))
+            (
+                format!("Search for {pattern}"),
+                format!("in {path}{suffix}"),
+            )
         }
         "web_search" => {
             let query = arg_str(args, "query", "");
@@ -886,7 +886,9 @@ impl ToolRunner {
             if let Some(home) = dirs::home_dir() {
                 return home;
             }
-        } else if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\"))
+        } else if let Some(rest) = trimmed
+            .strip_prefix("~/")
+            .or_else(|| trimmed.strip_prefix("~\\"))
         {
             if let Some(home) = dirs::home_dir() {
                 return home.join(rest);
@@ -1051,10 +1053,7 @@ impl ToolRunner {
         })
     }
 
-    pub fn restore_snapshot(
-        &self,
-        snapshot: &str,
-    ) -> Result<SnapshotRestoreResponse, CoreError> {
+    pub fn restore_snapshot(&self, snapshot: &str) -> Result<SnapshotRestoreResponse, CoreError> {
         let target = self
             .guard()
             .restore_snapshot(snapshot)
@@ -1118,7 +1117,10 @@ impl ToolRunner {
             .map(str::trim)
             .filter(|s| !s.is_empty());
         match last_line {
-            Some(line) => Some(format!("Exited with code {code}: {}", take_chars(line, 300))),
+            Some(line) => Some(format!(
+                "Exited with code {code}: {}",
+                take_chars(line, 300)
+            )),
             None => Some(format!("Exited with code {code}")),
         }
     }
@@ -1621,7 +1623,9 @@ impl ToolExecutor for ToolRunner {
 
         let mut perm = self.effective_permission(spec.group);
         if perm == Permission::Deny {
-            let group_name = group_by_id(spec.group).map(|g| g.name).unwrap_or(spec.group);
+            let group_name = group_by_id(spec.group)
+                .map(|g| g.name)
+                .unwrap_or(spec.group);
             return Ok(self.record_result(
                 call_id,
                 Some(spec),
@@ -1696,7 +1700,8 @@ impl ToolExecutor for ToolRunner {
             if remember && !always_ask {
                 {
                     let mut s = self.state.write().unwrap_or_else(|e| e.into_inner());
-                    s.permissions.insert(spec.group.to_string(), Permission::Allow);
+                    s.permissions
+                        .insert(spec.group.to_string(), Permission::Allow);
                 }
                 self.save();
             }
@@ -1800,23 +1805,16 @@ fn opt_bool(args: &Value, key: &str, tool: &str) -> Result<Option<bool>, CoreErr
 fn opt_usize(args: &Value, key: &str, tool: &str) -> Result<Option<usize>, CoreError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::Number(n)) => n
-            .as_u64()
-            .map(|u| Some(u as usize))
-            .ok_or_else(|| {
-                CoreError::Tool(format!(
-                    "Bad arguments for {tool}: '{key}' must be a non-negative integer"
-                ))
-            }),
-        Some(Value::String(s)) => s
-            .trim()
-            .parse::<usize>()
-            .map(Some)
-            .map_err(|_| {
-                CoreError::Tool(format!(
-                    "Bad arguments for {tool}: '{key}' must be an integer"
-                ))
-            }),
+        Some(Value::Number(n)) => n.as_u64().map(|u| Some(u as usize)).ok_or_else(|| {
+            CoreError::Tool(format!(
+                "Bad arguments for {tool}: '{key}' must be a non-negative integer"
+            ))
+        }),
+        Some(Value::String(s)) => s.trim().parse::<usize>().map(Some).map_err(|_| {
+            CoreError::Tool(format!(
+                "Bad arguments for {tool}: '{key}' must be an integer"
+            ))
+        }),
         Some(_) => Err(CoreError::Tool(format!(
             "Bad arguments for {tool}: '{key}' must be an integer"
         ))),
@@ -1866,10 +1864,7 @@ pub fn unique_path(p: &Path) -> Result<PathBuf, CoreError> {
     if !p.exists() {
         return Ok(p.to_path_buf());
     }
-    let stem = p
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("image");
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("image");
     let ext = p.extension().and_then(|s| s.to_str());
     for n in 2..10_000 {
         let name = match ext {

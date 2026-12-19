@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::task::JoinHandle;
 
-pub const PROFILE_PROMPT: &str = "Write a concise explanation of how a hash map handles collisions, \
+pub const PROFILE_PROMPT: &str =
+    "Write a concise explanation of how a hash map handles collisions, \
 then give a short Python example. Use about 150 words.";
 
 fn round1(v: f64) -> f64 {
@@ -136,9 +137,7 @@ impl Profiler {
                 .lock()
                 .map_err(|_| CoreError::Other("Profiler lock poisoned".to_string()))?;
             if guard.contains(model_id) {
-                return Err(CoreError::Busy(
-                    "Already profiling this model".to_string(),
-                ));
+                return Err(CoreError::Busy("Already profiling this model".to_string()));
             }
             guard.insert(model_id.to_string());
         }
@@ -259,9 +258,7 @@ impl Profiler {
             )));
         }
         if self.busy(model_id) {
-            return Err(CoreError::Busy(
-                "Already profiling this model".to_string(),
-            ));
+            return Err(CoreError::Busy("Already profiling this model".to_string()));
         }
 
         let profiler = self.clone();
@@ -299,7 +296,8 @@ mod tests {
         let bus = EventBus::default();
         let sub = bus.subscribe();
         let hw = HardwareConfig::default();
-        let monitor = ResourceMonitor::with_gpu(hw.clone(), Some(bus.clone()), Box::new(FakeGpu::new()));
+        let monitor =
+            ResourceMonitor::with_gpu(hw.clone(), Some(bus.clone()), Box::new(FakeGpu::new()));
         let provider = Arc::new(FakeProvider::new());
         let mgr = ModelManager::new(
             provider,

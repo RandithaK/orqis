@@ -19,10 +19,7 @@ pub async fn system(State(eng): State<Arc<Engine>>) -> Json<SystemResponse> {
 }
 
 pub async fn resources(State(eng): State<Arc<Engine>>) -> Json<ResourcesResponse> {
-    let latest = eng
-        .monitor
-        .latest()
-        .unwrap_or_else(|| eng.monitor.sample());
+    let latest = eng.monitor.latest().unwrap_or_else(|| eng.monitor.sample());
     let history = eng.monitor.history();
     Json(ResourcesResponse { latest, history })
 }

@@ -135,6 +135,10 @@ pub trait DesktopBackend: Send + Sync {
         snapshot_id: &str,
         element_id: &str,
     ) -> Result<ValidatedControl, PlatformError>;
-    fn perform_action(&self, window_id: &str, action: DesktopAction) -> Result<String, PlatformError>;
+    fn perform_action(
+        &self,
+        window_id: &str,
+        action: DesktopAction,
+    ) -> Result<String, PlatformError>;
     fn clear_snapshots(&self);
 }

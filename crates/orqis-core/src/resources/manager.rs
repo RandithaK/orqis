@@ -497,12 +497,7 @@ impl ModelManager {
             )));
         }
 
-        let hook = self
-            .inner
-            .image_hook
-            .read()
-            .ok()
-            .and_then(|g| g.clone());
+        let hook = self.inner.image_hook.read().ok().and_then(|g| g.clone());
         if let Some(img_hook) = hook {
             img_hook.before_llm_load(model_id).await?;
         }
@@ -570,9 +565,7 @@ impl ModelManager {
         }
         self.touch(model_id);
         self.set_state(model_id, ModelState::Loaded, None);
-        tracing::info!(
-            "Loaded {model_id} in {load_s:.1}s (incl. {warmup_s:.1}s warm-up)"
-        );
+        tracing::info!("Loaded {model_id} in {load_s:.1}s (incl. {warmup_s:.1}s warm-up)");
         Ok(load_s)
     }
 
@@ -601,12 +594,7 @@ impl ModelManager {
             )));
         }
 
-        let hook = self
-            .inner
-            .image_hook
-            .read()
-            .ok()
-            .and_then(|g| g.clone());
+        let hook = self.inner.image_hook.read().ok().and_then(|g| g.clone());
         if let Some(img_hook) = hook {
             img_hook.before_llm_load(model_id).await?;
         }
@@ -842,7 +830,9 @@ mod tests {
         assert_eq!(mgr.state_of("small"), Some(ModelState::Loaded));
 
         let mut saw_evicted = false;
-        while let Ok(ev) = tokio::time::timeout(std::time::Duration::from_millis(50), sub.recv()).await {
+        while let Ok(ev) =
+            tokio::time::timeout(std::time::Duration::from_millis(50), sub.recv()).await
+        {
             if let Some(ev) = ev {
                 if ev.event_type == "model.evicted" && ev.data["id"] == "big" {
                     saw_evicted = true;
@@ -868,7 +858,9 @@ mod tests {
         assert_eq!(mgr.state_of("big"), Some(ModelState::Loaded));
 
         let mut saw_evicted = false;
-        while let Ok(ev) = tokio::time::timeout(std::time::Duration::from_millis(50), sub.recv()).await {
+        while let Ok(ev) =
+            tokio::time::timeout(std::time::Duration::from_millis(50), sub.recv()).await
+        {
             if let Some(ev) = ev {
                 if ev.event_type == "model.evicted"
                     && ev.data["id"] == "small"

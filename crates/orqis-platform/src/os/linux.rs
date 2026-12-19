@@ -203,10 +203,7 @@ impl GpuBackend for LinuxGpuBackend {
             return GpuReading::default();
         };
 
-        let util_percent = device
-            .utilization_rates()
-            .ok()
-            .map(|u| f64::from(u.gpu));
+        let util_percent = device.utilization_rates().ok().map(|u| f64::from(u.gpu));
         let mem = device.memory_info().ok();
         let vram_used_gb = mem.as_ref().map(|m| m.used as f64 / GB);
         let vram_total_gb = mem.as_ref().map(|m| m.total as f64 / GB);
@@ -214,10 +211,7 @@ impl GpuBackend for LinuxGpuBackend {
             .temperature(TemperatureSensor::Gpu)
             .ok()
             .map(f64::from);
-        let power_w = device
-            .power_usage()
-            .ok()
-            .map(|mw| f64::from(mw) / 1000.0);
+        let power_w = device.power_usage().ok().map(|mw| f64::from(mw) / 1000.0);
 
         let mut seen: BTreeMap<u32, GpuProcess> = BTreeMap::new();
         let compute = device.running_compute_processes().unwrap_or_default();
@@ -387,7 +381,11 @@ impl LinuxDesktopBackend {
         by_name.into_values().collect()
     }
 
-    fn resolve_window(&self, window_id: &str, focus_restore: bool) -> Result<WindowRecord, PlatformError> {
+    fn resolve_window(
+        &self,
+        window_id: &str,
+        focus_restore: bool,
+    ) -> Result<WindowRecord, PlatformError> {
         Self::ensure_x11_display()?;
         let numeric_id = parse_window_id(window_id)?;
         let hex_id = format!("0x{numeric_id:08x}");
@@ -428,14 +426,14 @@ impl LinuxDesktopBackend {
             }
         }
 
-        let wm_class = run_cmd_capture("xprop", &["-id", &hex_id, "WM_CLASS"])
-            .unwrap_or_default();
+        let wm_class = run_cmd_capture("xprop", &["-id", &hex_id, "WM_CLASS"]).unwrap_or_default();
 
         // If neither wmctrl, xdotool, nor xprop can inspect this window, fail cleanly.
         if title.is_empty() && pid == 0 && wm_class.is_empty() {
             if !has_any_x11_inspection_tool() {
                 return Err(PlatformError::Unsupported(
-                    "X11 window inspection requires 'wmctrl', 'xdotool', or 'xprop' on PATH".to_string(),
+                    "X11 window inspection requires 'wmctrl', 'xdotool', or 'xprop' on PATH"
+                        .to_string(),
                 ));
             }
             return Err(PlatformError::NotFound(format!(
@@ -457,8 +455,7 @@ impl LinuxDesktopBackend {
 
         if pid == 0 {
             return Err(PlatformError::PermissionDenied(
-                "Cannot inspect this application's process; interact with it yourself"
-                    .to_string(),
+                "Cannot inspect this application's process; interact with it yourself".to_string(),
             ));
         }
 
@@ -468,8 +465,8 @@ impl LinuxDesktopBackend {
             ));
         }
 
-        let state_out = run_cmd_capture("xprop", &["-id", &hex_id, "_NET_WM_STATE"])
-            .unwrap_or_default();
+        let state_out =
+            run_cmd_capture("xprop", &["-id", &hex_id, "_NET_WM_STATE"]).unwrap_or_default();
         let mut minimized = state_out.contains("_NET_WM_STATE_HIDDEN");
         let mut viewable = true;
         if let Some(info_out) = run_cmd_capture("xwininfo", &["-id", &hex_id]) {
@@ -483,8 +480,8 @@ impl LinuxDesktopBackend {
         if focus_restore && (minimized || !viewable) {
             let _ = activate_x11_window(&hex_id);
             thread::sleep(Duration::from_millis(80));
-            let state_after = run_cmd_capture("xprop", &["-id", &hex_id, "_NET_WM_STATE"])
-                .unwrap_or_default();
+            let state_after =
+                run_cmd_capture("xprop", &["-id", &hex_id, "_NET_WM_STATE"]).unwrap_or_default();
             minimized = state_after.contains("_NET_WM_STATE_HIDDEN");
             if let Some(info_after) = run_cmd_capture("xwininfo", &["-id", &hex_id]) {
                 viewable = !(info_after.contains("Map State: IsUnMapped")
@@ -595,7 +592,10 @@ impl Default for LinuxDesktopBackend {
 
 impl DesktopBackend for LinuxDesktopBackend {
     fn set_protected_pids(&self, pids: Vec<u32>) {
-        let mut guard = self.protected_pids.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self
+            .protected_pids
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         guard.clear();
         for pid in pids {
             if pid != 0 {
@@ -834,7 +834,11 @@ impl DesktopBackend for LinuxDesktopBackend {
         })
     }
 
-    fn perform_action(&self, window_id: &str, action: DesktopAction) -> Result<String, PlatformError> {
+    fn perform_action(
+        &self,
+        window_id: &str,
+        action: DesktopAction,
+    ) -> Result<String, PlatformError> {
         let win = self.resolve_window(window_id, false)?;
         let bounds = Self::window_bounds(&win.window_id)?;
 
@@ -901,7 +905,14 @@ impl DesktopBackend for LinuxDesktopBackend {
                 let [l, t, r, b] = control.bounds;
                 let cx = (l + r) / 2;
                 let cy = (t + b) / 2;
-                exec_input(&["mousemove", "--sync", &cx.to_string(), &cy.to_string(), "click", "1"])?;
+                exec_input(&[
+                    "mousemove",
+                    "--sync",
+                    &cx.to_string(),
+                    &cy.to_string(),
+                    "click",
+                    "1",
+                ])?;
             }
             DesktopAction::Type {
                 element_id, text, ..
@@ -925,7 +936,14 @@ impl DesktopBackend for LinuxDesktopBackend {
                 let [l, t, r, b] = control.bounds;
                 let cx = (l + r) / 2;
                 let cy = (t + b) / 2;
-                exec_input(&["mousemove", "--sync", &cx.to_string(), &cy.to_string(), "click", "1"])?;
+                exec_input(&[
+                    "mousemove",
+                    "--sync",
+                    &cx.to_string(),
+                    &cy.to_string(),
+                    "click",
+                    "1",
+                ])?;
                 exec_input(&["type", "--clearmodifiers", "--delay", "12", "--", &text])?;
             }
             DesktopAction::ClickCoordinate { x, y, .. } => {
@@ -935,9 +953,20 @@ impl DesktopBackend for LinuxDesktopBackend {
                     ));
                 }
                 let [l, t, r, b] = snapshot.bounds;
-                let sx = l + ((f64::from(x) * f64::from(r - l)) / f64::from(snapshot.width)).round() as i32;
-                let sy = t + ((f64::from(y) * f64::from(b - t)) / f64::from(snapshot.height)).round() as i32;
-                exec_input(&["mousemove", "--sync", &sx.to_string(), &sy.to_string(), "click", "1"])?;
+                let sx = l
+                    + ((f64::from(x) * f64::from(r - l)) / f64::from(snapshot.width)).round()
+                        as i32;
+                let sy = t
+                    + ((f64::from(y) * f64::from(b - t)) / f64::from(snapshot.height)).round()
+                        as i32;
+                exec_input(&[
+                    "mousemove",
+                    "--sync",
+                    &sx.to_string(),
+                    &sy.to_string(),
+                    "click",
+                    "1",
+                ])?;
             }
             DesktopAction::Hotkey { keys, .. } => {
                 let upper = keys.trim().to_uppercase();
@@ -1003,9 +1032,8 @@ pub fn create_desktop_backend() -> Box<dyn DesktopBackend> {
 // ---------------------------------------------------------------------------
 
 pub fn cpu_name() -> String {
-    let sys = System::new_with_specifics(
-        RefreshKind::nothing().with_cpu(CpuRefreshKind::everything()),
-    );
+    let sys =
+        System::new_with_specifics(RefreshKind::nothing().with_cpu(CpuRefreshKind::everything()));
     if let Some(brand) = sys
         .cpus()
         .first()
@@ -1092,7 +1120,15 @@ fn cpu_temperature_sysfs() -> Option<f64> {
         }
     }
 
-    for needle in ["x86_pkg_temp", "k10temp", "coretemp", "cpu_thermal", "cpu", "soc", "acpitz"] {
+    for needle in [
+        "x86_pkg_temp",
+        "k10temp",
+        "coretemp",
+        "cpu_thermal",
+        "cpu",
+        "soc",
+        "acpitz",
+    ] {
         if let Some((_, temp)) = zones.iter().find(|(t, _)| t.contains(needle)) {
             return Some(*temp);
         }
@@ -1433,9 +1469,7 @@ fn is_wayland_session() -> bool {
 }
 
 fn has_any_x11_inspection_tool() -> bool {
-    which_exe("wmctrl").is_some()
-        || which_exe("xdotool").is_some()
-        || which_exe("xprop").is_some()
+    which_exe("wmctrl").is_some() || which_exe("xdotool").is_some() || which_exe("xprop").is_some()
 }
 
 fn run_cmd_capture(program: &str, args: &[&str]) -> Option<String> {
@@ -1655,7 +1689,9 @@ fn is_restricted_browser(pid: u32, wm_class: &str) -> bool {
     }
 
     indicators.iter().any(|text| {
-        text.contains("chrome") || text.contains("chromium") || text.contains("msedge")
+        text.contains("chrome")
+            || text.contains("chromium")
+            || text.contains("msedge")
             || text.contains("microsoft-edge")
     })
 }
@@ -1775,7 +1811,9 @@ fn xwd_to_png(xwd: &[u8]) -> Result<Vec<u8>, PlatformError> {
         .checked_add(bytes_per_line.saturating_mul(height as usize))
         .ok_or_else(|| PlatformError::Other("XWD pixel size overflow".to_string()))?;
     if xwd.len() < required_bytes {
-        return Err(PlatformError::Other("Truncated XWD pixel buffer".to_string()));
+        return Err(PlatformError::Other(
+            "Truncated XWD pixel buffer".to_string(),
+        ));
     }
 
     if bits_per_pixel != 24 && bits_per_pixel != 32 {
@@ -1791,8 +1829,16 @@ fn xwd_to_png(xwd: &[u8]) -> Result<Vec<u8>, PlatformError> {
     }
 
     let r_mask = if red_mask != 0 { red_mask } else { 0x00ff_0000 };
-    let g_mask = if green_mask != 0 { green_mask } else { 0x0000_ff00 };
-    let b_mask = if blue_mask != 0 { blue_mask } else { 0x0000_00ff };
+    let g_mask = if green_mask != 0 {
+        green_mask
+    } else {
+        0x0000_ff00
+    };
+    let b_mask = if blue_mask != 0 {
+        blue_mask
+    } else {
+        0x0000_00ff
+    };
     let r_shift = r_mask.trailing_zeros();
     let g_shift = g_mask.trailing_zeros();
     let b_shift = b_mask.trailing_zeros();
@@ -1808,9 +1854,19 @@ fn xwd_to_png(xwd: &[u8]) -> Result<Vec<u8>, PlatformError> {
             let px_off = row_start + x * step;
             let px: u32 = if step == 4 {
                 if byte_order == 0 {
-                    u32::from_le_bytes([xwd[px_off], xwd[px_off + 1], xwd[px_off + 2], xwd[px_off + 3]])
+                    u32::from_le_bytes([
+                        xwd[px_off],
+                        xwd[px_off + 1],
+                        xwd[px_off + 2],
+                        xwd[px_off + 3],
+                    ])
                 } else {
-                    u32::from_be_bytes([xwd[px_off], xwd[px_off + 1], xwd[px_off + 2], xwd[px_off + 3]])
+                    u32::from_be_bytes([
+                        xwd[px_off],
+                        xwd[px_off + 1],
+                        xwd[px_off + 2],
+                        xwd[px_off + 3],
+                    ])
                 }
             } else if byte_order == 0 {
                 u32::from_le_bytes([xwd[px_off], xwd[px_off + 1], xwd[px_off + 2], 0])

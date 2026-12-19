@@ -105,7 +105,10 @@ impl TestServer {
         let data_dir = tmp.path().join("data");
         if seed_orqis_data {
             copy_dir_recursive(
-                &repo_root().join("tests").join("fixtures").join("orqis_data"),
+                &repo_root()
+                    .join("tests")
+                    .join("fixtures")
+                    .join("orqis_data"),
                 &data_dir,
             );
         } else {
@@ -202,9 +205,7 @@ impl TestServer {
 async fn ws_connect_with_origin(
     url: &str,
     origin: Option<&str>,
-) -> tokio_tungstenite::WebSocketStream<
-    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-> {
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
     let mut req = url.into_client_request().unwrap();
     if let Some(orig) = origin {
         req.headers_mut().insert("Origin", orig.parse().unwrap());
@@ -233,12 +234,19 @@ async fn security_client_header_cors_and_all_three_websockets() {
         (Method::DELETE, "/api/conversations/missing", None),
     ] {
         let (st, val, _) = srv.req(method.clone(), path, body.clone(), false).await;
-        assert_eq!(st, StatusCode::FORBIDDEN, "expected 403 for {method} {path}");
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "expected 403 for {method} {path}"
+        );
         assert_eq!(val["detail"], "Missing X-Orqis-Client header");
 
         // Blank header also rejected
         let url = format!("{}{}", srv.base(), path);
-        let mut b = srv.client.request(method, &url).header("X-Orqis-Client", "   ");
+        let mut b = srv
+            .client
+            .request(method, &url)
+            .header("X-Orqis-Client", "   ");
         if let Some(payload) = body {
             b = b.json(&payload);
         }
@@ -352,7 +360,9 @@ async fn security_client_header_cors_and_all_three_websockets() {
     // 4. WebSocket `/ws/assistant/audio`: invalid origin / bad token -> 1008; valid token + binary PCM16 rules
     let mut audio_bad_tok = ws_connect_with_origin(&srv.ws_url("/ws/assistant/audio"), None).await;
     audio_bad_tok
-        .send(WsMessage::Text(json!({"token": "wrong"}).to_string().into()))
+        .send(WsMessage::Text(
+            json!({"token": "wrong"}).to_string().into(),
+        ))
         .await
         .unwrap();
     match audio_bad_tok.next().await {
@@ -373,7 +383,9 @@ async fn security_client_header_cors_and_all_three_websockets() {
     let mut audio_ws = ws_connect_with_origin(&srv.ws_url("/ws/assistant/audio"), None).await;
     audio_ws
         .send(WsMessage::Text(
-            json!({"token": audio_token, "input_label": "TestMic"}).to_string().into(),
+            json!({"token": audio_token, "input_label": "TestMic"})
+                .to_string()
+                .into(),
         ))
         .await
         .unwrap();
@@ -403,7 +415,10 @@ async fn security_client_header_cors_and_all_three_websockets() {
             }
         }
     }
-    assert!(got_close_1008, "expected Close(1008) on invalid PCM16 length");
+    assert!(
+        got_close_1008,
+        "expected Close(1008) on invalid PCM16 length"
+    );
     let _ = srv.api(Method::POST, "/api/assistant/stop", None).await;
 
     // 5. WebSocket `/ws/assistant/browser`: extension origin validation + 6-digit pairing + token reconnect + revoke
@@ -453,7 +468,9 @@ async fn security_client_header_cors_and_all_three_websockets() {
     };
     assert_eq!(conn_frame2["token"], tok);
 
-    let (rev_st, rev_val) = srv.api(Method::DELETE, "/api/assistant/browser", None).await;
+    let (rev_st, rev_val) = srv
+        .api(Method::DELETE, "/api/assistant/browser", None)
+        .await;
     assert_eq!(rev_st, StatusCode::OK);
     assert_eq!(rev_val["revoked"], true);
 
@@ -475,10 +492,22 @@ async fn routes_parity_exercises_all_84_http_routes() {
     fs::write(&png_path, b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR").unwrap();
 
     // ---- System (3) + Settings (2) ----
-    assert_eq!(srv.api(Method::GET, "/api/health", None).await.0, StatusCode::OK);
-    assert_eq!(srv.api(Method::GET, "/api/system", None).await.0, StatusCode::OK);
-    assert_eq!(srv.api(Method::GET, "/api/resources", None).await.0, StatusCode::OK);
-    assert_eq!(srv.api(Method::GET, "/api/settings", None).await.0, StatusCode::OK);
+    assert_eq!(
+        srv.api(Method::GET, "/api/health", None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        srv.api(Method::GET, "/api/system", None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        srv.api(Method::GET, "/api/resources", None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        srv.api(Method::GET, "/api/settings", None).await.0,
+        StatusCode::OK
+    );
     let (st_set, val_set) = srv
         .api(Method::PUT, "/api/settings", Some(json!({"threads": 6})))
         .await;
@@ -486,26 +515,42 @@ async fn routes_parity_exercises_all_84_http_routes() {
     assert_eq!(val_set["threads"], 6);
 
     // ---- Models, Catalog, Downloads & Storage (12) ----
-    assert_eq!(srv.api(Method::GET, "/api/runtime", None).await.0, StatusCode::OK);
-    assert_eq!(srv.api(Method::GET, "/api/models", None).await.0, StatusCode::OK);
     assert_eq!(
-        srv.api(Method::POST, "/api/models/small/load", None).await.0,
+        srv.api(Method::GET, "/api/runtime", None).await.0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::POST, "/api/models/unknown/load", None).await.0,
+        srv.api(Method::GET, "/api/models", None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        srv.api(Method::POST, "/api/models/small/load", None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        srv.api(Method::POST, "/api/models/unknown/load", None)
+            .await
+            .0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        srv.api(Method::POST, "/api/models/small/unload", None).await.0,
+        srv.api(Method::POST, "/api/models/small/unload", None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::POST, "/api/models/small/profile", None).await.0,
+        srv.api(Method::POST, "/api/models/small/profile", None)
+            .await
+            .0,
         StatusCode::ACCEPTED
     );
     assert_eq!(
-        srv.api(Method::POST, "/api/models/coding/profile", None).await.0,
+        srv.api(Method::POST, "/api/models/coding/profile", None)
+            .await
+            .0,
         StatusCode::CONFLICT
     );
     assert_eq!(
@@ -514,7 +559,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/models/small/config",
             Some(json!({"ctx": 4096}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -523,24 +569,36 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/models/small/config",
             Some(json!({"ctx": 1}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(
-        srv.api(Method::POST, "/api/models/small/download", None).await.0,
+        srv.api(Method::POST, "/api/models/small/download", None)
+            .await
+            .0,
         StatusCode::CONFLICT
     );
     assert_eq!(
-        srv.api(Method::POST, "/api/models/coding/download", None).await.0,
-        StatusCode::ACCEPTED
-    );
-    assert_eq!(srv.api(Method::GET, "/api/catalog", None).await.0, StatusCode::OK);
-    assert_eq!(
-        srv.api(Method::POST, "/api/catalog/qwen3-0.6b/download", None).await.0,
+        srv.api(Method::POST, "/api/models/coding/download", None)
+            .await
+            .0,
         StatusCode::ACCEPTED
     );
     assert_eq!(
-        srv.api(Method::DELETE, "/api/downloads/coding", None).await.0,
+        srv.api(Method::GET, "/api/catalog", None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        srv.api(Method::POST, "/api/catalog/qwen3-0.6b/download", None)
+            .await
+            .0,
+        StatusCode::ACCEPTED
+    );
+    assert_eq!(
+        srv.api(Method::DELETE, "/api/downloads/coding", None)
+            .await
+            .0,
         StatusCode::OK
     );
     let _ = srv
@@ -555,7 +613,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/models/import",
             Some(json!({"path": import_src.to_string_lossy()}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -564,15 +623,20 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/models/import",
             Some(json!({"path": "/nonexistent/nope.gguf"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::BAD_REQUEST
     );
-    assert_eq!(srv.api(Method::GET, "/api/storage", None).await.0, StatusCode::OK);
+    assert_eq!(
+        srv.api(Method::GET, "/api/storage", None).await.0,
+        StatusCode::OK
+    );
 
     // ---- Chat & Conversations (8) ----
     assert_eq!(
         srv.api(Method::POST, "/api/chat", Some(json!({"text": ""})))
-            .await.0,
+            .await
+            .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
     let (st_chat, chat_val) = srv
@@ -594,7 +658,9 @@ async fn routes_parity_exercises_all_84_http_routes() {
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::GET, "/api/chat/route?text=hello", None).await.0,
+        srv.api(Method::GET, "/api/chat/route?text=hello", None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -607,11 +673,14 @@ async fn routes_parity_exercises_all_84_http_routes() {
     );
     assert_eq!(
         srv.api(Method::GET, &format!("/api/conversations/{conv_id}"), None)
-            .await.0,
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::GET, "/api/conversations/missing-conv", None).await.0,
+        srv.api(Method::GET, "/api/conversations/missing-conv", None)
+            .await
+            .0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
@@ -620,7 +689,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             &format!("/api/conversations/{conv_id}"),
             Some(json!({"title": "Renamed Title"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -629,7 +699,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             &format!("/api/conversations/{conv_id}"),
             Some(json!({"title": ""}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(
@@ -638,7 +709,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             &format!("/api/conversations/{conv_id}"),
             None
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -649,7 +721,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
     // ---- Projects (7) ----
     assert_eq!(
         srv.api(Method::POST, "/api/projects", Some(json!({"name": ""})))
-            .await.0,
+            .await
+            .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
     let (st_proj, proj_val) = srv
@@ -667,9 +740,14 @@ async fn routes_parity_exercises_all_84_http_routes() {
         .await;
     assert_eq!(st_proj, StatusCode::CREATED);
     let proj_id = proj_val["id"].as_str().unwrap().to_string();
-    assert_eq!(srv.api(Method::GET, "/api/projects", None).await.0, StatusCode::OK);
     assert_eq!(
-        srv.api(Method::GET, &format!("/api/projects/{proj_id}"), None).await.0,
+        srv.api(Method::GET, "/api/projects", None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        srv.api(Method::GET, &format!("/api/projects/{proj_id}"), None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -678,16 +756,14 @@ async fn routes_parity_exercises_all_84_http_routes() {
             &format!("/api/projects/{proj_id}"),
             Some(json!({"description": "updated"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(
-            Method::GET,
-            &format!("/api/projects/{proj_id}/files"),
-            None
-        )
-        .await.0,
+        srv.api(Method::GET, &format!("/api/projects/{proj_id}/files"), None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -696,12 +772,14 @@ async fn routes_parity_exercises_all_84_http_routes() {
             &format!("/api/projects/{proj_id}/artifacts"),
             None
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
         srv.api(Method::DELETE, &format!("/api/projects/{proj_id}"), None)
-            .await.0,
+            .await
+            .0,
         StatusCode::OK
     );
 
@@ -720,11 +798,15 @@ async fn routes_parity_exercises_all_84_http_routes() {
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::GET, &format!("/api/runs/{run_id}"), None).await.0,
+        srv.api(Method::GET, &format!("/api/runs/{run_id}"), None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::POST, &format!("/api/runs/{run_id}/stop"), None).await.0,
+        srv.api(Method::POST, &format!("/api/runs/{run_id}/stop"), None)
+            .await
+            .0,
         StatusCode::OK
     );
     while srv.engine.orchestrator.active().is_some() {
@@ -732,7 +814,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
     }
     assert_eq!(
         srv.api(Method::POST, &format!("/api/runs/{run_id}/retry"), None)
-            .await.0,
+            .await
+            .0,
         StatusCode::ACCEPTED
     );
     while srv.engine.orchestrator.active().is_some() {
@@ -744,11 +827,15 @@ async fn routes_parity_exercises_all_84_http_routes() {
             &format!("/api/runs/{run_id}/steps/s1/checkpoint"),
             Some(json!({"approve": true}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::NOT_FOUND
     );
 
-    assert_eq!(srv.api(Method::GET, "/api/agents", None).await.0, StatusCode::OK);
+    assert_eq!(
+        srv.api(Method::GET, "/api/agents", None).await.0,
+        StatusCode::OK
+    );
     let (st_ag, ag_val) = srv
         .api(
             Method::POST,
@@ -764,11 +851,14 @@ async fn routes_parity_exercises_all_84_http_routes() {
             &format!("/api/agents/{ag_id}"),
             Some(json!({"name": "Route Agent 2"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::DELETE, &format!("/api/agents/{ag_id}"), None).await.0,
+        srv.api(Method::DELETE, &format!("/api/agents/{ag_id}"), None)
+            .await
+            .0,
         StatusCode::OK
     );
 
@@ -782,7 +872,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/orchestration",
             Some(json!({"router": "static"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -795,14 +886,18 @@ async fn routes_parity_exercises_all_84_http_routes() {
     );
 
     // ---- Tools & Approvals (12) ----
-    assert_eq!(srv.api(Method::GET, "/api/tools", None).await.0, StatusCode::OK);
+    assert_eq!(
+        srv.api(Method::GET, "/api/tools", None).await.0,
+        StatusCode::OK
+    );
     assert_eq!(
         srv.api(
             Method::PUT,
             "/api/tools/groups/fs.write",
             Some(json!({"permission": "allow", "enabled": true}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -811,7 +906,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/tools/roots",
             Some(json!({"path": ws_root.to_string_lossy(), "mode": "readwrite"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -820,11 +916,14 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/tools/settings",
             Some(json!({"snapshot": true}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::POST, "/api/tools/sandbox/setup", None).await.0,
+        srv.api(Method::POST, "/api/tools/sandbox/setup", None)
+            .await
+            .0,
         StatusCode::ACCEPTED
     );
     assert_eq!(
@@ -846,7 +945,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/tools/snapshots/restore",
             Some(json!({"snapshot": snap_id}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -859,7 +959,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/approvals/unknown-id",
             Some(json!({"approve": true, "remember": false}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::NOT_FOUND
     );
     let file_q = url::form_urlencoded::Serializer::new(String::new())
@@ -867,7 +968,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
         .finish();
     assert_eq!(
         srv.api(Method::GET, &format!("/api/tools/file?{file_q}"), None)
-            .await.0,
+            .await
+            .0,
         StatusCode::OK
     );
     let root_q = url::form_urlencoded::Serializer::new(String::new())
@@ -875,12 +977,16 @@ async fn routes_parity_exercises_all_84_http_routes() {
         .finish();
     assert_eq!(
         srv.api(Method::DELETE, &format!("/api/tools/roots?{root_q}"), None)
-            .await.0,
+            .await
+            .0,
         StatusCode::OK
     );
 
     // ---- Images (9) ----
-    assert_eq!(srv.api(Method::GET, "/api/images", None).await.0, StatusCode::OK);
+    assert_eq!(
+        srv.api(Method::GET, "/api/images", None).await.0,
+        StatusCode::OK
+    );
     // Before image model is downloaded, generate returns 400 BadRequest
     assert_eq!(
         srv.api(
@@ -888,7 +994,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/images/generate",
             Some(json!({"prompt": "fox"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::BAD_REQUEST
     );
     assert_eq!(
@@ -900,24 +1007,18 @@ async fn routes_parity_exercises_all_84_http_routes() {
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
     assert_eq!(
-        srv.api(
-            Method::POST,
-            "/api/images/models/sd-turbo/download",
-            None
-        )
-        .await.0,
+        srv.api(Method::POST, "/api/images/models/sd-turbo/download", None)
+            .await
+            .0,
         StatusCode::ACCEPTED
     );
     while !srv.engine.images.installed("sd-turbo") && tokio::time::Instant::now() < img_deadline {
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
     assert_eq!(
-        srv.api(
-            Method::DELETE,
-            "/api/images/models/sd-turbo/download",
-            None
-        )
-        .await.0,
+        srv.api(Method::DELETE, "/api/images/models/sd-turbo/download", None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -926,7 +1027,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/images/generate",
             Some(json!({"prompt": "minimalist fox", "model": "sd-turbo", "steps": 1}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::ACCEPTED
     );
     while srv.engine.images.active().is_some() && tokio::time::Instant::now() < img_deadline {
@@ -938,7 +1040,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/images/chat",
             Some(json!({"text": "draw a tree", "model": "sd-turbo"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::ACCEPTED
     );
     while srv.engine.images.active().is_some() && tokio::time::Instant::now() < img_deadline {
@@ -953,7 +1056,9 @@ async fn routes_parity_exercises_all_84_http_routes() {
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::DELETE, "/api/images/models/sd-turbo", None).await.0,
+        srv.api(Method::DELETE, "/api/images/models/sd-turbo", None)
+            .await
+            .0,
         StatusCode::OK
     );
 
@@ -963,7 +1068,9 @@ async fn routes_parity_exercises_all_84_http_routes() {
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::GET, "/api/assistant/settings", None).await.0,
+        srv.api(Method::GET, "/api/assistant/settings", None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -972,7 +1079,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/assistant/settings",
             Some(json!({"wake_phrase": "Hey Orqis"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -980,7 +1088,9 @@ async fn routes_parity_exercises_all_84_http_routes() {
         StatusCode::ACCEPTED
     );
     assert_eq!(
-        srv.api(Method::POST, "/api/assistant/setup/cancel", None).await.0,
+        srv.api(Method::POST, "/api/assistant/setup/cancel", None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -989,7 +1099,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/assistant/start",
             Some(json!({"voice": false, "test_only": true}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -997,7 +1108,9 @@ async fn routes_parity_exercises_all_84_http_routes() {
         StatusCode::CONFLICT
     );
     assert_eq!(
-        srv.api(Method::POST, "/api/assistant/interrupt", None).await.0,
+        srv.api(Method::POST, "/api/assistant/interrupt", None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -1010,7 +1123,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/assistant/turn",
             Some(json!({"text": ""}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
     // Point assistant to installed `small` model so turn succeeds
@@ -1021,7 +1135,8 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/assistant/turn",
             Some(json!({"text": "Hello assistant"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::ACCEPTED
     );
     while srv.engine.assistant.active() {
@@ -1030,19 +1145,26 @@ async fn routes_parity_exercises_all_84_http_routes() {
     let _ = srv.api(Method::POST, "/api/assistant/stop", None).await;
     assert_eq!(
         srv.api(Method::POST, "/api/assistant/voice/preview", None)
-            .await.0,
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::POST, "/api/assistant/browser/pair", None).await.0,
+        srv.api(Method::POST, "/api/assistant/browser/pair", None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::DELETE, "/api/assistant/browser", None).await.0,
+        srv.api(Method::DELETE, "/api/assistant/browser", None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::GET, "/api/assistant/memories", None).await.0,
+        srv.api(Method::GET, "/api/assistant/memories", None)
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -1051,16 +1173,20 @@ async fn routes_parity_exercises_all_84_http_routes() {
             "/api/assistant/memories/nope",
             Some(json!({"text": "x"}))
         )
-        .await.0,
+        .await
+        .0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
         srv.api(Method::DELETE, "/api/assistant/memories/nope", None)
-            .await.0,
+            .await
+            .0,
         StatusCode::OK
     );
     assert_eq!(
-        srv.api(Method::DELETE, "/api/assistant/memories", None).await.0,
+        srv.api(Method::DELETE, "/api/assistant/memories", None)
+            .await
+            .0,
         StatusCode::OK
     );
 
@@ -1125,12 +1251,8 @@ async fn api_end_to_end_chat_projects_runs_and_gallery() {
     while !srv.engine.images.runtime_ready() {
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
-    srv.api(
-        Method::POST,
-        "/api/images/models/sd-turbo/download",
-        None,
-    )
-    .await;
+    srv.api(Method::POST, "/api/images/models/sd-turbo/download", None)
+        .await;
     while !srv.engine.images.installed("sd-turbo") {
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
@@ -1150,7 +1272,11 @@ async fn api_end_to_end_chat_projects_runs_and_gallery() {
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
     let (st_gal, gal) = srv
-        .api(Method::GET, &format!("/api/images/gallery?project={pid}"), None)
+        .api(
+            Method::GET,
+            &format!("/api/images/gallery?project={pid}"),
+            None,
+        )
         .await;
     assert_eq!(st_gal, StatusCode::OK);
     assert_eq!(gal["images"].as_array().unwrap().len(), 1);

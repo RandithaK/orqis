@@ -79,15 +79,8 @@ impl WorkspaceGuard {
 
     pub fn root_of(&self, p: &Path) -> Option<&Root> {
         let mut sorted: Vec<&Root> = self.roots.iter().collect();
-        sorted.sort_by(|a, b| {
-            b.path
-                .as_os_str()
-                .len()
-                .cmp(&a.path.as_os_str().len())
-        });
-        sorted
-            .into_iter()
-            .find(|r| path_within(p, &r.path))
+        sorted.sort_by(|a, b| b.path.as_os_str().len().cmp(&a.path.as_os_str().len()));
+        sorted.into_iter().find(|r| path_within(p, &r.path))
     }
 
     fn by_label(&self, raw: &str) -> Option<PathBuf> {
@@ -237,9 +230,7 @@ fn resolve_components(abs: &Path, depth: u8) -> PathBuf {
             Component::RootDir => cur.push(Component::RootDir.as_os_str()),
             Component::CurDir => {}
             Component::ParentDir => {
-                let can_pop = cur
-                    .components()
-                    .any(|c| matches!(c, Component::Normal(_)));
+                let can_pop = cur.components().any(|c| matches!(c, Component::Normal(_)));
                 if can_pop {
                     cur.pop();
                 }

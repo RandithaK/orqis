@@ -61,11 +61,7 @@ impl<'a> Drop for RequestCleanup<'a> {
     fn drop(&mut self) {
         if !self.disarmed {
             {
-                let mut guard = self
-                    .queue
-                    .pending
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut guard = self.queue.pending.lock().unwrap_or_else(|e| e.into_inner());
                 guard.entries.remove(&self.id);
             }
             if let Some(bus) = &self.queue.bus {

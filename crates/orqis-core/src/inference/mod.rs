@@ -36,10 +36,13 @@ pub fn create_provider(runtime: &RuntimeConfig, data_dir: &Path) -> Arc<dyn Infe
         return Arc::new(FakeProvider::from_env());
     }
     match runtime.provider {
-        ProviderKind::Ollama => Arc::new(OllamaProvider::new(runtime.clone(), data_dir.to_path_buf())),
-        ProviderKind::LlamaCpp => {
-            Arc::new(LlamaCppProvider::new(runtime.clone(), data_dir.join("logs")))
+        ProviderKind::Ollama => {
+            Arc::new(OllamaProvider::new(runtime.clone(), data_dir.to_path_buf()))
         }
+        ProviderKind::LlamaCpp => Arc::new(LlamaCppProvider::new(
+            runtime.clone(),
+            data_dir.join("logs"),
+        )),
     }
 }
 

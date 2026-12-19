@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use windows::core::{BOOL, BSTR, Interface as _, PCWSTR, PWSTR};
+use windows::core::{Interface as _, BOOL, BSTR, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE, HWND, LPARAM,
     POINT, RECT, STILL_ACTIVE,
@@ -39,9 +39,8 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::Threading::{
     CreateProcessW, GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW,
-    CREATE_BREAKAWAY_FROM_JOB, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION,
-    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
-    STARTUPINFOW,
+    CREATE_BREAKAWAY_FROM_JOB, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, STARTUPINFOW,
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
@@ -59,10 +58,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetAncestor, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
-    ShowWindow, WindowFromPoint, GA_ROOT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, WHEEL_DELTA,
+    EnumWindows, GetAncestor, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
+    WindowFromPoint, GA_ROOT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SW_RESTORE, WHEEL_DELTA,
 };
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -307,10 +306,7 @@ impl GpuBackend for WindowsNvmlGpu {
             .temperature(TemperatureSensor::Gpu)
             .ok()
             .map(f64::from);
-        let power_w = device
-            .power_usage()
-            .ok()
-            .map(|mw| f64::from(mw) / 1000.0);
+        let power_w = device.power_usage().ok().map(|mw| f64::from(mw) / 1000.0);
 
         let mut seen: BTreeMap<u32, Option<f64>> = BTreeMap::new();
         for list in [
@@ -451,8 +447,8 @@ fn expand_env_vars(input: &str) -> String {
                 if !var_name.is_empty() {
                     if let Ok(val) = std::env::var(var_name) {
                         out.push_str(&val);
-                    } else if let Some((_, val)) = std::env::vars()
-                        .find(|(k, _)| k.eq_ignore_ascii_case(var_name))
+                    } else if let Some((_, val)) =
+                        std::env::vars().find(|(k, _)| k.eq_ignore_ascii_case(var_name))
                     {
                         out.push_str(&val);
                     } else {
@@ -1002,8 +998,7 @@ fn handle_list_apps() -> Result<Vec<InstalledApp>, PlatformError> {
 fn is_valid_app_spec(app: &str) -> bool {
     !app.is_empty()
         && app.chars().all(|c| {
-            c.is_alphanumeric()
-                || matches!(c, ' ' | '_' | '.' | ':' | '\\' | '/' | '-' | '(' | ')')
+            c.is_alphanumeric() || matches!(c, ' ' | '_' | '.' | ':' | '\\' | '/' | '-' | '(' | ')')
         })
 }
 
@@ -1120,7 +1115,9 @@ fn spawn_detached_exe(executable: &str) -> Result<u32, PlatformError> {
                     PlatformError::Other(format!("CreateProcessW failed: {retry_err}"))
                 })?;
             } else {
-                return Err(PlatformError::Other(format!("CreateProcessW failed: {err}")));
+                return Err(PlatformError::Other(format!(
+                    "CreateProcessW failed: {err}"
+                )));
             }
         }
 
@@ -1223,10 +1220,7 @@ fn handle_list_windows(
     };
     unsafe {
         // Stopping at MAX_WINDOWS via callback returning FALSE can yield an EnumWindows error.
-        let _ = EnumWindows(
-            Some(enum_windows_proc),
-            LPARAM((&raw mut ctx) as isize),
-        );
+        let _ = EnumWindows(Some(enum_windows_proc), LPARAM((&raw mut ctx) as isize));
     }
     Ok(ctx.windows)
 }
@@ -1280,8 +1274,7 @@ fn resolve_target_window(
         if focus_restore && IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
-        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() || is_window_cloaked(hwnd)
-        {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() || is_window_cloaked(hwnd) {
             return Err(PlatformError::Other(
                 "The target window must be visible and restored".to_string(),
             ));
@@ -1336,16 +1329,13 @@ impl Drop for BitmapGuard {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
             unsafe {
-                let _ = DeleteObject(HGDIOBJ(self.0.0));
+                let _ = DeleteObject(HGDIOBJ(self.0 .0));
             }
         }
     }
 }
 
-fn capture_window_png(
-    hwnd: HWND,
-    bounds: [i32; 4],
-) -> Result<(String, u32, u32), PlatformError> {
+fn capture_window_png(hwnd: HWND, bounds: [i32; 4]) -> Result<(String, u32, u32), PlatformError> {
     let src_w = bounds[2] - bounds[0];
     let src_h = bounds[3] - bounds[1];
     if src_w <= 0 || src_h <= 0 || src_w > 16384 || src_h > 16384 {
@@ -1438,7 +1428,11 @@ fn capture_window_png(
         let scale = f64::from(MAX_SCREENSHOT_DIM) / f64::from(src_wu.max(src_hu));
         let dst_w = ((f64::from(src_wu) * scale).round() as u32).max(1);
         let dst_h = ((f64::from(src_hu) * scale).round() as u32).max(1);
-        (resize_rgba_bilinear(&bgra, src_wu, src_hu, dst_w, dst_h), dst_w, dst_h)
+        (
+            resize_rgba_bilinear(&bgra, src_wu, src_hu, dst_w, dst_h),
+            dst_w,
+            dst_h,
+        )
     } else {
         (bgra, src_wu, src_hu)
     };
@@ -1829,7 +1823,9 @@ fn click_screen_point(hwnd: HWND, x: i32, y: i32) -> Result<(), PlatformError> {
         ];
         let sent = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
         if sent != inputs.len() as u32 {
-            return Err(PlatformError::Other("SendInput mouse click failed".to_string()));
+            return Err(PlatformError::Other(
+                "SendInput mouse click failed".to_string(),
+            ));
         }
     }
     Ok(())

@@ -150,10 +150,7 @@ impl ModelRegistry {
                 if known_files.contains(&fname.to_ascii_lowercase()) {
                     continue;
                 }
-                let stem = path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("model");
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("model");
                 let mut mid = slugify(stem);
                 while taken.contains(&mid) {
                     mid.push_str("-x");
@@ -201,8 +198,9 @@ impl ModelRegistry {
                 if spec.ollama_tag.is_some() {
                     match std::fs::read_to_string(&path)
                         .map_err(CoreError::from)
-                        .and_then(|txt| serde_json::from_str::<OllamaModelCache>(&txt).map_err(CoreError::from))
-                    {
+                        .and_then(|txt| {
+                            serde_json::from_str::<OllamaModelCache>(&txt).map_err(CoreError::from)
+                        }) {
                         Ok(cached) => {
                             rec.size_bytes = Some(cached.size_bytes);
                             rec.meta = cached.meta;
@@ -271,10 +269,7 @@ impl ModelRegistry {
     }
 
     pub fn list_summaries(&self) -> Vec<Value> {
-        self.list()
-            .iter()
-            .map(record_to_summary_value)
-            .collect()
+        self.list().iter().map(record_to_summary_value).collect()
     }
 
     pub fn find_by_file(&self, file: &str) -> Option<ModelRecord> {
@@ -413,12 +408,12 @@ impl ModelRegistry {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_file() {
-                    let is_model_or_part = path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|ext| {
-                            ext.eq_ignore_ascii_case("gguf") || ext.eq_ignore_ascii_case("part")
-                        });
+                    let is_model_or_part =
+                        path.extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|ext| {
+                                ext.eq_ignore_ascii_case("gguf") || ext.eq_ignore_ascii_case("part")
+                            });
                     if is_model_or_part {
                         paths.push(path);
                     }

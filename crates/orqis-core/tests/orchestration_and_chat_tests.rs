@@ -5,9 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use orqis_core::agents::{
-    run_agent_loop, AgentLoopContext, AgentStore, ModelHost, ToolHost,
-};
+use orqis_core::agents::{run_agent_loop, AgentLoopContext, AgentStore, ModelHost, ToolHost};
 use orqis_core::chat::{ChatRequest, ChatService};
 use orqis_core::events::EventBus;
 use orqis_core::history::ConversationStore;
@@ -316,7 +314,9 @@ impl ToolExecutor for TestToolHost {
         context: Option<Value>,
         user_initiated: bool,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.runner.execute(name, args, context, user_initiated).await
+        self.runner
+            .execute(name, args, context, user_initiated)
+            .await
     }
 
     fn max_output_chars(&self) -> usize {
@@ -418,7 +418,9 @@ fn adaptive_router_plans_simulates_and_tracks_routing_stats() {
     assert!(!elig_coding.contains(&"small".to_string()));
 
     // Optimal plan picks exact/fast models and respects PREFER_OWN_S
-    const { assert!(PREFER_OWN_S > 0.0); }
+    const {
+        assert!(PREFER_OWN_S > 0.0);
+    }
     let plan = planner
         .plan(&[step_coding.clone(), step_reason.clone()], &[], None)
         .unwrap();
@@ -434,15 +436,22 @@ fn adaptive_router_plans_simulates_and_tracks_routing_stats() {
 
     // Infeasible tight budget fails unless allow_downgrade = true
     let tight = AdaptivePlanner::new(costs.clone(), 4.0, false);
-    assert!(tight.plan(std::slice::from_ref(&step_reason), &[], None).is_err());
+    assert!(tight
+        .plan(std::slice::from_ref(&step_reason), &[], None)
+        .is_err());
 
     let downgraded = AdaptivePlanner::new(costs.clone(), 4.0, true).with_downgrade_penalty(1.5);
-    let dg_plan = downgraded.plan(std::slice::from_ref(&step_reason), &[], None).unwrap();
+    let dg_plan = downgraded
+        .plan(std::slice::from_ref(&step_reason), &[], None)
+        .unwrap();
     assert_ne!(dg_plan.choices[0].model_id, "reasoning");
 
     // Greedy & decide
     let greedy = planner
-        .plan_greedy(&[step_coding.clone(), step_reason.clone()], &["coding".into()])
+        .plan_greedy(
+            &[step_coding.clone(), step_reason.clone()],
+            &["coding".into()],
+        )
         .unwrap();
     assert_eq!(greedy.choices.len(), 2);
 
@@ -460,7 +469,11 @@ fn adaptive_router_plans_simulates_and_tracks_routing_stats() {
     ];
     let static_sim = simulate(
         &costs,
-        &[step_coding.clone(), step_reason.clone(), step_coding.clone()],
+        &[
+            step_coding.clone(),
+            step_reason.clone(),
+            step_coding.clone(),
+        ],
         &assignment,
         &[],
         &StaticPolicy,
@@ -471,7 +484,11 @@ fn adaptive_router_plans_simulates_and_tracks_routing_stats() {
 
     let wf_sim = simulate(
         &costs,
-        &[step_coding.clone(), step_reason.clone(), step_coding.clone()],
+        &[
+            step_coding.clone(),
+            step_reason.clone(),
+            step_coding.clone(),
+        ],
         &assignment,
         &[],
         &WorkflowAwarePolicy,
@@ -483,7 +500,11 @@ fn adaptive_router_plans_simulates_and_tracks_routing_stats() {
     // Constrained 7 GB budget must evict coding when reasoning (6.0) loads under LRU
     let lru_tight = simulate(
         &costs,
-        &[step_coding.clone(), step_reason.clone(), step_coding.clone()],
+        &[
+            step_coding.clone(),
+            step_reason.clone(),
+            step_coding.clone(),
+        ],
         &assignment,
         &[],
         &LruPolicy,
@@ -550,8 +571,10 @@ fn chat_router_classifies_and_routes_conversations() {
     let (tier_tools, _) = classify("Check the workspace files", true);
     assert_ne!(tier_tools, "small");
 
-    let (tier_code, _) =
-        classify("Write a Python function to parse CSV with ```python\nimport csv\n```", false);
+    let (tier_code, _) = classify(
+        "Write a Python function to parse CSV with ```python\nimport csv\n```",
+        false,
+    );
     assert_eq!(tier_code, "coding");
 
     let (tier_reason, _) = classify(
@@ -572,9 +595,13 @@ fn chat_router_classifies_and_routes_conversations() {
     let dec_code = route_chat("fix this rust function compile error", &all, &empty, false).unwrap();
     assert_eq!(dec_code.model_id, "coding");
 
-    let dec_reason =
-        route_chat("analyze why concurrency deadlocks happen and compare locks", &all, &empty, false)
-            .unwrap();
+    let dec_reason = route_chat(
+        "analyze why concurrency deadlocks happen and compare locks",
+        &all,
+        &empty,
+        false,
+    )
+    .unwrap();
     assert_eq!(dec_reason.model_id, "reasoning");
 
     let only_coding: HashSet<String> = ["coding".to_string()].into_iter().collect();
@@ -776,9 +803,8 @@ async fn chat_service_streams_routes_uses_tools_cancels_and_respects_busy_gpu() 
 
     let recorder = Arc::new(RecordingProvider::new(fake.clone()));
     let host = Arc::new(MockModelHost::new(tmp.path(), recorder.clone(), 12.0));
-    let store = Arc::new(
-        ConversationStore::open(tmp.path().join("data").join("orqis.db")).unwrap(),
-    );
+    let store =
+        Arc::new(ConversationStore::open(tmp.path().join("data").join("orqis.db")).unwrap());
 
     let ws_dir = tmp.path().join("workspace");
     fs::create_dir_all(&ws_dir).unwrap();
@@ -795,12 +821,7 @@ async fn chat_service_streams_routes_uses_tools_cancels_and_respects_busy_gpu() 
         runner: tools_runner,
     });
 
-    let chat = ChatService::new(
-        host.clone(),
-        store.clone(),
-        bus.clone(),
-        Some(tools_host),
-    );
+    let chat = ChatService::new(host.clone(), store.clone(), bus.clone(), Some(tools_host));
 
     // 1. Auto-routed quick chat
     let resp = chat
@@ -955,7 +976,11 @@ async fn agent_loop_handles_tool_errors_denials_and_max_rounds() {
         "write_file",
         json!({"path": "x.txt", "content": "hi"}),
     ));
-    fake.push_reply(ScriptedReply::tool_call("c2", "nonexistent_tool", json!({})));
+    fake.push_reply(ScriptedReply::tool_call(
+        "c2",
+        "nonexistent_tool",
+        json!({}),
+    ));
     fake.push_reply(ScriptedReply::text("Cannot write or run unknown tool."));
 
     let host = Arc::new(MockModelHost::new(tmp.path(), Arc::new(fake), 8.0));
@@ -1000,9 +1025,8 @@ async fn agent_store_crud_and_orchestrator_runs_checkpoints_stop_retry_and_deliv
     fs::write(ws.join("input.csv"), "k,v\na,1\nb,2\n").unwrap();
 
     let bus = EventBus::new(128);
-    let store = Arc::new(
-        ConversationStore::open(tmp.path().join("data").join("orqis.db")).unwrap(),
-    );
+    let store =
+        Arc::new(ConversationStore::open(tmp.path().join("data").join("orqis.db")).unwrap());
     let tools_runner = Arc::new(ToolRunner::new(
         tmp.path().join("data").join("tools.json"),
         tmp.path().join("data"),
@@ -1151,13 +1175,19 @@ async fn agent_store_crud_and_orchestrator_runs_checkpoints_stop_retry_and_deliv
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let cur = orch.get(&started1.run.id).unwrap();
-        if matches!(cur.status, RunStatus::Done | RunStatus::Failed | RunStatus::Stopped) {
+        if matches!(
+            cur.status,
+            RunStatus::Done | RunStatus::Failed | RunStatus::Stopped
+        ) {
             assert_eq!(cur.status, RunStatus::Done, "run failed: {:?}", cur.error);
             assert_eq!(cur.steps.len(), 2);
             assert!(cur.final_output.contains("Summary: total 2 rows."));
             break;
         }
-        assert!(tokio::time::Instant::now() < deadline, "timed out waiting for run 1");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for run 1"
+        );
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
 
@@ -1212,7 +1242,10 @@ async fn agent_store_crud_and_orchestrator_runs_checkpoints_stop_retry_and_deliv
     while orch.active().is_some() {
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
-    assert_eq!(orch.get(&started3.run.id).unwrap().status, RunStatus::Stopped);
+    assert_eq!(
+        orch.get(&started3.run.id).unwrap().status,
+        RunStatus::Stopped
+    );
 
     // 4. Stop mid-run + Retry
     let slow_fake = FakeProvider::new().with_delay(Duration::from_millis(120));
@@ -1281,7 +1314,10 @@ async fn agent_store_crud_and_orchestrator_runs_checkpoints_stop_retry_and_deliv
     while slow_orch.active().is_some() {
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
-    assert_eq!(slow_orch.get(&started4.run.id).unwrap().status, RunStatus::Stopped);
+    assert_eq!(
+        slow_orch.get(&started4.run.id).unwrap().status,
+        RunStatus::Stopped
+    );
 
     slow_orch.retry(&started4.run.id).await.unwrap();
     let retry_deadline = tokio::time::Instant::now() + Duration::from_secs(5);

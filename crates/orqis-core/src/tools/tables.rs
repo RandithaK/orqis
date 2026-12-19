@@ -266,7 +266,8 @@ mod tests {
         pub struct TempDir(pub PathBuf);
         impl TempDir {
             pub fn new() -> Self {
-                let dir = std::env::temp_dir().join(format!("orqis-tables-test-{}", Uuid::new_v4()));
+                let dir =
+                    std::env::temp_dir().join(format!("orqis-tables-test-{}", Uuid::new_v4()));
                 std::fs::create_dir_all(&dir).unwrap();
                 Self(dir)
             }

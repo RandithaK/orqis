@@ -53,8 +53,7 @@ pub struct ModelCost {
 
 impl ModelCost {
     pub fn exec_s(&self, d: &StepDemand) -> f64 {
-        d.prompt_tokens / self.prefill_tps.max(1.0)
-            + d.completion_tokens / self.gen_tps.max(0.1)
+        d.prompt_tokens / self.prefill_tps.max(1.0) + d.completion_tokens / self.gen_tps.max(0.1)
     }
 }
 
@@ -160,11 +159,7 @@ pub struct AdaptivePlanner {
 }
 
 impl AdaptivePlanner {
-    pub fn new(
-        models: HashMap<String, ModelCost>,
-        budget_gb: f64,
-        allow_downgrade: bool,
-    ) -> Self {
+    pub fn new(models: HashMap<String, ModelCost>, budget_gb: f64, allow_downgrade: bool) -> Self {
         Self {
             models,
             budget_gb,
@@ -230,11 +225,19 @@ impl AdaptivePlanner {
             .models
             .get(m)
             .is_some_and(|mc| mc.capability < own.capability - EPS);
-        (if weaker { self.downgrade_penalty_s } else { 0.0 }) + PREFER_OWN_S
+        (if weaker {
+            self.downgrade_penalty_s
+        } else {
+            0.0
+        }) + PREFER_OWN_S
     }
 
     fn keep_sets(&self, held: &BTreeSet<String>, need: &str) -> Vec<BTreeSet<String>> {
-        let others: Vec<String> = held.iter().filter(|m| m.as_str() != need).cloned().collect();
+        let others: Vec<String> = held
+            .iter()
+            .filter(|m| m.as_str() != need)
+            .cloned()
+            .collect();
         let mut out = Vec::new();
         for r in (0..=others.len()).rev() {
             let mut cur = Vec::new();
@@ -536,10 +539,8 @@ pub fn simulate(
         .enumerate()
         .map(|(i, m)| (m.clone(), (-held_len + i as isize) as f64))
         .collect();
-    let reload_s: HashMap<String, f64> = models
-        .iter()
-        .map(|(k, v)| (k.clone(), v.load_s))
-        .collect();
+    let reload_s: HashMap<String, f64> =
+        models.iter().map(|(k, v)| (k.clone(), v.load_s)).collect();
 
     let mut choices = Vec::with_capacity(steps.len());
     for (i, (d, m)) in steps.iter().zip(assignment.iter()).enumerate() {
@@ -691,7 +692,9 @@ mod tests {
             .unwrap();
         assert_eq!(d.model_id, "reasoning");
         assert_eq!(d.preferred, "coding");
-        assert!(d.reason.contains("Qwen3 8B instead of Data Agent's Qwen3 4B"));
+        assert!(d
+            .reason
+            .contains("Qwen3 8B instead of Data Agent's Qwen3 4B"));
         assert!(d.reason.contains("already loaded"));
         assert_eq!(d.candidates[0].model_id, "reasoning");
         assert_eq!(d.candidates[0].score, 1.0);

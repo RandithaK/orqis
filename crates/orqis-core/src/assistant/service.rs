@@ -1,14 +1,14 @@
 use crate::agents::{run_agent_loop, AgentLoopContext};
 use crate::assistant::browser::{constant_time_eq_str, BrowserBridge};
+#[cfg(feature = "test-fakes")]
+use crate::assistant::speech::FakeSpeechPipeline;
 use crate::assistant::speech::{
     voice_archive_assets, SherpaSpeechPipeline, SpeechEvent, ASR_FILES, ASR_FOLDER, ASR_MODEL,
     ASR_SOURCE, TTS_RULES,
 };
-#[cfg(feature = "test-fakes")]
-use crate::assistant::speech::FakeSpeechPipeline;
+use crate::assistant::tools::AssistantTools;
 #[cfg(feature = "test-fakes")]
 use crate::assistant::tools::FakeDesktopBackend;
-use crate::assistant::tools::AssistantTools;
 use crate::chat::ChatService;
 use crate::context::project_note;
 use crate::events::EventBus;
@@ -537,10 +537,7 @@ impl AssistantService {
         let asr_dir = assets.join(ASR_FOLDER);
         ASR_FILES.iter().all(|name| {
             let p = asr_dir.join(name);
-            p.is_file()
-                && std::fs::metadata(&p)
-                    .map(|m| m.len() > 0)
-                    .unwrap_or(false)
+            p.is_file() && std::fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false)
         })
     }
 
@@ -573,7 +570,11 @@ impl AssistantService {
             .and_then(|d| d.registry.get(&st.model_id).ok())
             .map(|r| r.installed())
             .unwrap_or(false);
-        let visual_ready = self.inner.runtime_root.join("vision-profile.json").is_file();
+        let visual_ready = self
+            .inner
+            .runtime_root
+            .join("vision-profile.json")
+            .is_file();
 
         let memories = deps
             .as_ref()
@@ -737,7 +738,12 @@ impl AssistantService {
         self.setup_status()
     }
 
-    fn emit_setup_progress(&self, stage: impl Into<String>, received: Option<u64>, total: Option<u64>) {
+    fn emit_setup_progress(
+        &self,
+        stage: impl Into<String>,
+        received: Option<u64>,
+        total: Option<u64>,
+    ) {
         let st = AssistantSetupStatus {
             state: "running".to_string(),
             stage: stage.into(),
@@ -948,9 +954,7 @@ impl AssistantService {
         let progress_cb: NativePullProgressCb = Arc::new(move |completed, total, status| {
             svc_cb.emit_setup_progress(status, Some(completed), Some(total));
         });
-        deps.provider
-            .pull_native(&rec, Some(progress_cb))
-            .await?;
+        deps.provider.pull_native(&rec, Some(progress_cb)).await?;
         deps.registry.refresh();
 
         if self.external_busy() {
@@ -1325,9 +1329,9 @@ impl AssistantService {
 
         if conversation_id.is_none() {
             let title: String = trimmed.chars().take(80).collect();
-            let conv = deps
-                .history
-                .create_conversation(&title, "assistant", project_id.as_deref())?;
+            let conv =
+                deps.history
+                    .create_conversation(&title, "assistant", project_id.as_deref())?;
             conversation_id = Some(conv.id.clone());
             self.inner
                 .state
@@ -1337,9 +1341,9 @@ impl AssistantService {
         }
         let conv_id = conversation_id.expect("conversation id resolved");
 
-        let user_msg = deps
-            .history
-            .add_message(&conv_id, "user", trimmed, NewMessageFields::default())?;
+        let user_msg =
+            deps.history
+                .add_message(&conv_id, "user", trimmed, NewMessageFields::default())?;
         let reply_msg = deps.history.add_message(
             &conv_id,
             "assistant",
@@ -1442,8 +1446,7 @@ impl AssistantService {
                     system.push('\n');
                     system.push_str(&note);
                 }
-                deps.tools
-                    .set_focus(project.and_then(|p| p.folder));
+                deps.tools.set_focus(project.and_then(|p| p.folder));
             }
             system.push('\n');
             system.push_str(&deps.tools.system_note());
@@ -1898,7 +1901,10 @@ impl AssistantService {
                 }
             }
             Err(e) => {
-                self.emit("error", json!({ "error": format!("Spoken reply unavailable: {e}") }));
+                self.emit(
+                    "error",
+                    json!({ "error": format!("Spoken reply unavailable: {e}") }),
+                );
                 let has_pending = self
                     .inner
                     .state
@@ -1911,7 +1917,16 @@ impl AssistantService {
     }
 
     pub async fn handle_speech_event(&self, event: SpeechEvent) {
-        let (has_session, muted, stopping, testing, cur_state, has_pending, approval_after, pending_id) = {
+        let (
+            has_session,
+            muted,
+            stopping,
+            testing,
+            cur_state,
+            has_pending,
+            approval_after,
+            pending_id,
+        ) = {
             let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
             (
                 st.session_id.is_some(),
@@ -1976,10 +1991,7 @@ impl AssistantService {
                     "stop" | "cancel" | "stop orquis" | "orquis stop"
                 ) {
                     self.interrupt().await;
-                } else if matches!(
-                    command.as_str(),
-                    "go to sleep" | "sleep" | "stop listening"
-                ) {
+                } else if matches!(command.as_str(), "go to sleep" | "sleep" | "stop listening") {
                     let _ = self.speech().reset().await;
                     self.set_state("armed", None);
                 } else if let Err(e) = self.turn(&trimmed).await {
@@ -2028,14 +2040,15 @@ impl AssistantService {
             let _ = h.await;
         }
 
-        if let (Some(deps), Some(cid), Some(mid)) = (self.deps(), conv_id.as_ref(), cur_msg_id.as_ref()) {
+        if let (Some(deps), Some(cid), Some(mid)) =
+            (self.deps(), conv_id.as_ref(), cur_msg_id.as_ref())
+        {
             if let Ok(msgs) = deps.history.messages(cid) {
                 for m in msgs {
                     if m.id == *mid && m.status == "streaming" {
-                        let _ = deps.history.update_message(
-                            &m.id,
-                            MessagePatch::default().status("cancelled"),
-                        );
+                        let _ = deps
+                            .history
+                            .update_message(&m.id, MessagePatch::default().status("cancelled"));
                         self.emit(
                             "done",
                             json!({
@@ -2178,10 +2191,7 @@ impl AssistantService {
 
     // ---- /ws/assistant/audio helpers -----------------------------------------------------------
     #[allow(clippy::result_unit_err)]
-    pub async fn authenticate_audio(
-        &self,
-        hello: AudioClientHello,
-    ) -> Result<AudioConnection, ()> {
+    pub async fn authenticate_audio(&self, hello: AudioClientHello) -> Result<AudioConnection, ()> {
         let (tx, rx) = mpsc::unbounded_channel();
         let conn_id = self.inner.next_audio_id.fetch_add(1, Ordering::Relaxed);
 

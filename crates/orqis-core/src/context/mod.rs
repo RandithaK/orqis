@@ -110,7 +110,11 @@ pub fn project_note_budgeted(project: Option<&Project>, max_chars: usize) -> Str
 }
 
 /// Outputs of the steps this step depends on (directly), newest last, within a character budget.
-pub fn shared_context(step: Option<&WorkflowStep>, workflow: &Workflow, budget_chars: usize) -> String {
+pub fn shared_context(
+    step: Option<&WorkflowStep>,
+    workflow: &Workflow,
+    budget_chars: usize,
+) -> String {
     let Some(wf) = step else {
         return String::new();
     };
@@ -313,7 +317,11 @@ pub fn trim_chat_history(
                             format!("- {}: {}{}", t.title, t.status, preview_part)
                         })
                         .collect();
-                    content = format!("[Tool results from this turn]\n{}\n\n{}", notes.join("\n"), content);
+                    content = format!(
+                        "[Tool results from this turn]\n{}\n\n{}",
+                        notes.join("\n"),
+                        content
+                    );
                 }
             }
         }

@@ -463,10 +463,7 @@ impl InferenceProvider for FakeProvider {
     }
 
     async fn resident_ids(&self) -> Option<HashSet<String>> {
-        self.loaded
-            .lock()
-            .ok()
-            .map(|g| g.keys().cloned().collect())
+        self.loaded.lock().ok().map(|g| g.keys().cloned().collect())
     }
 
     async fn resident_vram_gb(&self, model_id: &str) -> Option<f64> {

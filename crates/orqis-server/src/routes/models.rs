@@ -171,7 +171,11 @@ pub async fn download_catalog(
         .catalog
         .iter()
         .find(|c| c.id == entry_id)
-        .ok_or_else(|| AppError(DomainError::not_found(format!("Unknown catalog entry '{entry_id}'"))))?;
+        .ok_or_else(|| {
+            AppError(DomainError::not_found(format!(
+                "Unknown catalog entry '{entry_id}'"
+            )))
+        })?;
     if eng.models_dir.join(&entry.file).is_file() {
         return Err(AppError(DomainError::conflict("Already downloaded")));
     }

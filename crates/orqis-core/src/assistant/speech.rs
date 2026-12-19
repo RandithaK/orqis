@@ -211,14 +211,14 @@ pub fn spoken_text(text: &str) -> String {
     static RE_HEADING_LIST: OnceLock<Regex> = OnceLock::new();
     static RE_ORQIS: OnceLock<Regex> = OnceLock::new();
 
-    let re_code = RE_CODE_BLOCK
-        .get_or_init(|| Regex::new(r"(?s)```.*?```").expect("valid code regex"));
-    let re_link = RE_LINK
-        .get_or_init(|| Regex::new(r"!?\[([^\]]+)\]\([^)]*\)").expect("valid link regex"));
+    let re_code =
+        RE_CODE_BLOCK.get_or_init(|| Regex::new(r"(?s)```.*?```").expect("valid code regex"));
+    let re_link =
+        RE_LINK.get_or_init(|| Regex::new(r"!?\[([^\]]+)\]\([^)]*\)").expect("valid link regex"));
     let re_hl = RE_HEADING_LIST
         .get_or_init(|| Regex::new(r"(?m)^[ \t]*(?:#{1,6}[ \t]+|[-*+][ \t]+)").expect("valid hl"));
-    let re_orqis = RE_ORQIS
-        .get_or_init(|| Regex::new(r"(?i)\bOrq(?:ui|i)s\b").expect("valid orqis regex"));
+    let re_orqis =
+        RE_ORQIS.get_or_init(|| Regex::new(r"(?i)\bOrq(?:ui|i)s\b").expect("valid orqis regex"));
 
     let t = re_code.replace_all(text, "Code is shown in the transcript.");
     let t = re_link.replace_all(&t, "$1");
@@ -311,9 +311,7 @@ pub fn strip_wake_phrase(text: &str, phrase: &str, partial: bool) -> Option<Stri
         if target.is_empty() {
             continue;
         }
-        let max_count = words
-            .len()
-            .min(alias.split_whitespace().count() + 1);
+        let max_count = words.len().min(alias.split_whitespace().count() + 1);
         for count in 1..=max_count {
             let prefix: String = words[..count].iter().map(|(w, _)| w.as_str()).collect();
             if prefix == target {
@@ -447,7 +445,9 @@ impl SentencePieceModel {
                             }
                             (2, 5) => {
                                 if spos + 4 > sub.len() {
-                                    return Err(CoreError::Other("Truncated piece score".to_string()));
+                                    return Err(CoreError::Other(
+                                        "Truncated piece score".to_string(),
+                                    ));
                                 }
                                 score = f32::from_le_bytes([
                                     sub[spos],
@@ -706,10 +706,12 @@ fn find_onnx_file(folder: &Path, needle: &str) -> Result<String, CoreError> {
         }
     }
     matches.sort();
-    if let Some(int8) = matches
-        .iter()
-        .find(|p| p.file_name().and_then(|s| s.to_str()).map(|n| n.contains("int8")).unwrap_or(false))
-    {
+    if let Some(int8) = matches.iter().find(|p| {
+        p.file_name()
+            .and_then(|s| s.to_str())
+            .map(|n| n.contains("int8"))
+            .unwrap_or(false)
+    }) {
         return Ok(int8.to_string_lossy().into_owned());
     }
     matches
@@ -795,8 +797,9 @@ impl SherpaSpeechPipeline {
             max_num_sentences: 1,
             ..Default::default()
         };
-        let tts = OfflineTts::create(&tts_cfg)
-            .ok_or_else(|| CoreError::Other("Failed to initialize Kokoro OfflineTts".to_string()))?;
+        let tts = OfflineTts::create(&tts_cfg).ok_or_else(|| {
+            CoreError::Other("Failed to initialize Kokoro OfflineTts".to_string())
+        })?;
 
         let vad_cfg = VadModelConfig {
             silero_vad: SileroVadModelConfig {
@@ -845,14 +848,14 @@ impl SherpaSpeechPipeline {
         kws_cfg.model_config.transducer.encoder = Some(find_onnx_file(&kws_dir, "encoder")?);
         kws_cfg.model_config.transducer.decoder = Some(find_onnx_file(&kws_dir, "decoder")?);
         kws_cfg.model_config.transducer.joiner = Some(find_onnx_file(&kws_dir, "joiner")?);
-        kws_cfg.model_config.tokens = Some(kws_dir.join("tokens.txt").to_string_lossy().into_owned());
+        kws_cfg.model_config.tokens =
+            Some(kws_dir.join("tokens.txt").to_string_lossy().into_owned());
         kws_cfg.model_config.num_threads = 1;
         kws_cfg.keywords_file = Some(keywords_path.to_string_lossy().into_owned());
         kws_cfg.keywords_threshold = settings.wake_threshold as f32;
 
-        let kws = KeywordSpotter::create(&kws_cfg).ok_or_else(|| {
-            CoreError::Other("Failed to initialize KeywordSpotter".to_string())
-        })?;
+        let kws = KeywordSpotter::create(&kws_cfg)
+            .ok_or_else(|| CoreError::Other("Failed to initialize KeywordSpotter".to_string()))?;
         let stream = kws.create_stream();
         engines.kws = Some(kws);
         engines.kws_stream = Some(stream);
@@ -1022,8 +1025,8 @@ impl SpeechPipeline for SherpaSpeechPipeline {
                             st.first = false;
                             st.in_speech = false;
                             if !wake_only {
-                                st.until =
-                                    Instant::now() + Duration::from_secs(st.followup_seconds as u64);
+                                st.until = Instant::now()
+                                    + Duration::from_secs(st.followup_seconds as u64);
                             }
                         } else {
                             break;
@@ -1032,23 +1035,19 @@ impl SpeechPipeline for SherpaSpeechPipeline {
                 }
             }
 
-            for (seg_samples, started_at, first, gen_snapshot, wake_only) in segments_to_transcribe {
+            for (seg_samples, started_at, first, gen_snapshot, wake_only) in segments_to_transcribe
+            {
                 if seg_samples.is_empty() {
                     continue;
                 }
-                let peak = seg_samples
-                    .iter()
-                    .fold(0.0f32, |acc, &s| acc.max(s.abs()));
+                let peak = seg_samples.iter().fold(0.0f32, |acc, &s| acc.max(s.abs()));
                 if peak < 0.001 {
                     continue;
                 }
                 let stream = eng.recognizer.create_stream();
                 stream.accept_waveform(16000, &seg_samples);
                 eng.recognizer.decode(&stream);
-                let raw_text = stream
-                    .get_result()
-                    .map(|r| r.text)
-                    .unwrap_or_default();
+                let raw_text = stream.get_result().map(|r| r.text).unwrap_or_default();
                 let mut text = clean_transcript(&raw_text);
                 if gen_snapshot != asr_gen.load(Ordering::SeqCst) {
                     continue;
@@ -1065,8 +1064,7 @@ impl SpeechPipeline for SherpaSpeechPipeline {
                     };
                     if st.mode == ListenMode::Armed {
                         st.mode = ListenMode::Listening;
-                        st.until =
-                            Instant::now() + Duration::from_secs(st.followup_seconds as u64);
+                        st.until = Instant::now() + Duration::from_secs(st.followup_seconds as u64);
                         cb(SpeechEvent::Wake {
                             source: "transcription".to_string(),
                         });

@@ -155,7 +155,9 @@ impl ToolExecutor for EngineToolHost {
         context: Option<Value>,
         user_initiated: bool,
     ) -> Result<ToolExecutionOutput, CoreError> {
-        self.tools.execute(name, args, context, user_initiated).await
+        self.tools
+            .execute(name, args, context, user_initiated)
+            .await
     }
 
     fn max_output_chars(&self) -> usize {
@@ -294,10 +296,8 @@ impl Engine {
                         (p, Arc::new(move |rt| p_hook.update_runtime(rt)))
                     }
                     ProviderKind::LlamaCpp => {
-                        let p = Arc::new(LlamaCppProvider::new(
-                            initial_rt.clone(),
-                            data.join("logs"),
-                        ));
+                        let p =
+                            Arc::new(LlamaCppProvider::new(initial_rt.clone(), data.join("logs")));
                         let p_hook = p.clone();
                         (p, Arc::new(move |rt| p_hook.update_runtime(rt)))
                     }
@@ -361,12 +361,10 @@ impl Engine {
             images: images.clone(),
         });
 
-        let agents = Arc::new(AgentStore::with_bus(
-            data.join("agents.json"),
-            bus.clone(),
-        ));
+        let agents = Arc::new(AgentStore::with_bus(data.join("agents.json"), bus.clone()));
         let orch_override_path = data.join("orchestration.json");
-        let orch_cfg = apply_orchestration_overrides(cfg.orchestration.clone(), &orch_override_path);
+        let orch_cfg =
+            apply_orchestration_overrides(cfg.orchestration.clone(), &orch_override_path);
         let routing_stats = RoutingStats::new(Some(data.join("routing_stats.json")));
         let orchestrator = Orchestrator::with_deps(
             orch_cfg,
@@ -378,12 +376,7 @@ impl Engine {
             bus.clone(),
             routing_stats.clone(),
         );
-        let chat = ChatService::new(
-            model_host,
-            history.clone(),
-            bus.clone(),
-            Some(tool_host),
-        );
+        let chat = ChatService::new(model_host, history.clone(), bus.clone(), Some(tool_host));
 
         let assistant = AssistantService::new(data.clone());
         let external_busy: Arc<dyn Fn() -> bool + Send + Sync> = {
@@ -411,11 +404,7 @@ impl Engine {
             move || {
                 images
                     .active()
-                    .and_then(|v| {
-                        v.get("owner")
-                            .and_then(|o| o.as_str())
-                            .map(|s| s == "page")
-                    })
+                    .and_then(|v| v.get("owner").and_then(|o| o.as_str()).map(|s| s == "page"))
                     .unwrap_or(false)
             }
         };
@@ -542,11 +531,7 @@ impl Engine {
             })
         } else {
             let name = self.provider.name().to_lowercase();
-            let ver = self
-                .runtime_version
-                .read()
-                .ok()
-                .and_then(|g| g.clone());
+            let ver = self.runtime_version.read().ok().and_then(|g| g.clone());
             Some(match ver.as_deref().filter(|v| !v.is_empty()) {
                 Some(v) => format!("{name}-{v}"),
                 None => name,
@@ -557,11 +542,7 @@ impl Engine {
     pub fn runtime_info(&self) -> RuntimeInfo {
         let (available, detail) = self.provider.availability();
         let rt = self.settings.runtime();
-        let version = self
-            .runtime_version
-            .read()
-            .ok()
-            .and_then(|g| g.clone());
+        let version = self.runtime_version.read().ok().and_then(|g| g.clone());
         RuntimeInfo {
             provider: self.provider.name().to_string(),
             available,
