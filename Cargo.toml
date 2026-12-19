@@ -7,6 +7,7 @@ members = [
     "crates/orqis-image-worker",
     "crates/orqis-server",
     "crates/orqis-engine",
+    "crates/orqis-ui-kit",
 ]
 
 [workspace.package]
@@ -52,3 +53,7 @@ sherpa-onnx = { version = "2.0.4", default-features = false, features = ["shared
 nvml-wrapper = "0.13"
 windows = "0.61"
 libc = "0.2"
+gpui = "=0.3.0"
+gpui-base = "1.0.0"
+gpui-component = "1.0.0"
+pulldown-cmark = "0.13"

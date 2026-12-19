@@ -37,3 +37,6 @@ Thumbs.db
 # Installer build (scripts/build-engine.ps1, npm run dist)
 apps/desktop/build/engine/
 apps/desktop/build/.cache/
+
+# Rust / Cargo
+/target/
