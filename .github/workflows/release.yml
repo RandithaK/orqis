@@ -1,0 +1,504 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: 'Publish as prerelease'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Build & Verify / ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            platform: windows
+            arch: x64
+            static_only: false
+          - target: aarch64-pc-windows-msvc
+            os: windows-latest
+            platform: windows
+            arch: arm64
+            static_only: true
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+            platform: linux
+            arch: x64
+            static_only: false
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
+            static_only: false
+          - target: aarch64-apple-darwin
+            os: macos-15
+            platform: macos
+            arch: arm64
+            static_only: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux packaging & GPUI dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake pkg-config \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libxcb1-dev \
+            libvulkan-dev mesa-vulkan-drivers xvfb \
+            libfontconfig1-dev libasound2-dev libssl-dev \
+            patchelf desktop-file-utils rpm cpio squashfs-tools file curl
+          sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
+
+      - name: Install NSIS on Windows
+        if: matrix.platform == 'windows'
+        uses: int19h/setup-nsis@v1
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Install cargo-packager
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager
+
+      - name: Install nfpm (Linux RPM)
+        if: matrix.platform == 'linux'
+        uses: goreleaser/nfpm-action@v5
+        with:
+          version: latest
+
+      - name: Cache sherpa-onnx prebuilt libs
+        uses: actions/cache@v4
+        with:
+          path: target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-v2.0.4-${{ matrix.target }}-release-v2
+
+      - name: Ensure sherpa-onnx prebuilt libs match target
+        shell: bash
+        run: |
+          if [ ! -d target/sherpa-onnx-prebuilt ] || [ -z "$(find target/sherpa-onnx-prebuilt -type f -name '*sherpa-onnx-c-api*' 2>/dev/null)" ]; then
+            rm -rf target/sherpa-onnx-prebuilt target/*/build/sherpa-onnx-sys* target/*/.fingerprint/sherpa-onnx-sys* target/*/deps/*sherpa_onnx*
+          fi
+          if [ -d target/sherpa-onnx-prebuilt ]; then
+            mkdir -p "target/${{ matrix.target }}/release"
+            find target/sherpa-onnx-prebuilt \( -type f -o -type l \) \( -name '*.so*' -o -name '*.dylib' -o -name '*.dll' \) -exec cp -RPf {} "target/${{ matrix.target }}/release/" \; 2>/dev/null || true
+          fi
+
+      - name: Build release binaries
+        run: |
+          cargo build --release --target ${{ matrix.target }} -p orqis-app --bin orqis-studio
+          cargo build --release --target ${{ matrix.target }} -p orqis-image-worker --bin orqis-image-worker
+
+      - name: Stage Windows runtime libraries (DirectML ORT + sherpa-onnx)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = '${{ matrix.target }}'
+          $arch = '${{ matrix.arch }}'
+          $relDir = "target/$target/release"
+          $ortDir = 'runtime/onnxruntime'
+          $sherpaDir = 'runtime/sherpa'
+          Remove-Item -Recurse -Force $ortDir, $sherpaDir -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $ortDir, $sherpaDir | Out-Null
+
+          Get-ChildItem -Path $relDir -Filter '*sherpa-onnx*.dll' -File | ForEach-Object {
+              Copy-Item -LiteralPath $_.FullName -Destination $sherpaDir -Force
+          }
+          if (Test-Path 'target/sherpa-onnx-prebuilt') {
+              Get-ChildItem -Path 'target/sherpa-onnx-prebuilt' -Recurse -Filter '*sherpa-onnx*.dll' -File | ForEach-Object {
+                  Copy-Item -LiteralPath $_.FullName -Destination $sherpaDir -Force
+              }
+              $sherpaOrt = Get-ChildItem -Path 'target/sherpa-onnx-prebuilt' -Recurse -Filter 'onnxruntime.dll' -File | Select-Object -First 1
+              if ($sherpaOrt) {
+                  Copy-Item -LiteralPath $sherpaOrt.FullName -Destination $sherpaDir -Force
+              }
+          }
+          if (-not (Get-ChildItem -Path $sherpaDir -Filter '*sherpa-onnx*.dll')) {
+              throw 'Failed to locate sherpa-onnx DLLs for staging'
+          }
+
+          $tmp = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'ort-stage')
+          $ortNupkg = Join-Path $tmp.FullName 'ort-dml.zip'
+          Invoke-WebRequest -Uri 'https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime.DirectML/1.22.0' -OutFile $ortNupkg
+          $ortExtract = Join-Path $tmp.FullName 'ort-dml'
+          Expand-Archive -LiteralPath $ortNupkg -DestinationPath $ortExtract -Force
+
+          $rid = if ($arch -eq 'arm64') { 'win-arm64' } else { 'win-x64' }
+          $nativeDir = Join-Path $ortExtract "runtimes/$rid/native"
+          if (Test-Path $nativeDir) {
+              Copy-Item -Path (Join-Path $nativeDir '*.dll') -Destination $ortDir -Force
+          } else {
+              $ortZip = Join-Path $tmp.FullName "onnxruntime-$rid.zip"
+              Invoke-WebRequest -Uri "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-$rid-1.22.0.zip" -OutFile $ortZip
+              $ortZipOut = Join-Path $tmp.FullName 'ort-zip'
+              Expand-Archive -LiteralPath $ortZip -DestinationPath $ortZipOut -Force
+              Get-ChildItem -Path $ortZipOut -Recurse -Filter 'onnxruntime*.dll' -File | ForEach-Object {
+                  Copy-Item -LiteralPath $_.FullName -Destination $ortDir -Force
+              }
+          }
+
+          if (-not (Test-Path (Join-Path $ortDir 'DirectML.dll'))) {
+              $dmlNupkg = Join-Path $tmp.FullName 'dml.zip'
+              Invoke-WebRequest -Uri 'https://www.nuget.org/api/v2/package/Microsoft.AI.DirectML/1.15.4' -OutFile $dmlNupkg
+              $dmlOut = Join-Path $tmp.FullName 'dml'
+              Expand-Archive -LiteralPath $dmlNupkg -DestinationPath $dmlOut -Force
+              $dmlDll = Join-Path $dmlOut "runtimes/$rid/native/DirectML.dll"
+              if (Test-Path $dmlDll) {
+                  Copy-Item -LiteralPath $dmlDll -Destination $ortDir -Force
+              }
+          }
+
+          if (-not (Test-Path (Join-Path $ortDir 'onnxruntime.dll'))) {
+              throw "onnxruntime.dll missing from $ortDir"
+          }
+
+      - name: Stage Unix runtime libraries (ORT + sherpa-onnx)
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="${{ matrix.target }}"
+          REL_DIR="target/${TARGET}/release"
+          rm -rf runtime/onnxruntime runtime/sherpa
+          mkdir -p runtime/onnxruntime runtime/sherpa
+
+          if [ "${{ matrix.platform }}" = "linux" ]; then
+            find "$REL_DIR" -maxdepth 1 \( -type f -o -type l \) -name '*sherpa-onnx*.so*' -exec cp -RPf {} runtime/sherpa/ \;
+            if [ -d target/sherpa-onnx-prebuilt ]; then
+              find target/sherpa-onnx-prebuilt \( -type f -o -type l \) -name '*sherpa-onnx*.so*' -exec cp -RPf {} runtime/sherpa/ \;
+              find target/sherpa-onnx-prebuilt \( -type f -o -type l \) -name 'libonnxruntime*.so*' -exec cp -RPf {} runtime/sherpa/ \;
+            fi
+            test -n "$(find runtime/sherpa -name '*sherpa-onnx*.so*' -print -quit)"
+
+            if [ "${{ matrix.arch }}" = "arm64" ]; then
+              ORT_TGZ="onnxruntime-linux-aarch64-1.22.0.tgz"
+            else
+              ORT_TGZ="onnxruntime-linux-x64-1.22.0.tgz"
+            fi
+            curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/${ORT_TGZ}" -o /tmp/ort.tgz
+            mkdir -p /tmp/ort-unpack
+            tar -xzf /tmp/ort.tgz -C /tmp/ort-unpack
+            find /tmp/ort-unpack -path '*/lib/libonnxruntime.so*' \( -type f -o -type l \) -exec cp -RPf {} runtime/onnxruntime/ \;
+            if [ ! -e runtime/onnxruntime/libonnxruntime.so ]; then
+              REAL_SO="$(find runtime/onnxruntime -name 'libonnxruntime.so.*' -type f | head -n1)"
+              ln -sf "$(basename "$REAL_SO")" runtime/onnxruntime/libonnxruntime.so
+            fi
+          else
+            find "$REL_DIR" -maxdepth 1 \( -type f -o -type l \) -name '*sherpa-onnx*.dylib' -exec cp -RPf {} runtime/sherpa/ \;
+            if [ -d target/sherpa-onnx-prebuilt ]; then
+              find target/sherpa-onnx-prebuilt \( -type f -o -type l \) -name '*sherpa-onnx*.dylib' -exec cp -RPf {} runtime/sherpa/ \;
+              find target/sherpa-onnx-prebuilt \( -type f -o -type l \) -name 'libonnxruntime*.dylib' -exec cp -RPf {} runtime/sherpa/ \;
+            fi
+            test -n "$(find runtime/sherpa -name '*sherpa-onnx*.dylib' -print -quit)"
+
+            curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-osx-arm64-1.22.0.tgz" -o /tmp/ort.tgz
+            mkdir -p /tmp/ort-unpack
+            tar -xzf /tmp/ort.tgz -C /tmp/ort-unpack
+            find /tmp/ort-unpack -path '*/lib/libonnxruntime*.dylib' \( -type f -o -type l \) -exec cp -RPf {} runtime/onnxruntime/ \;
+            if [ ! -e runtime/onnxruntime/libonnxruntime.dylib ]; then
+              REAL_DYLIB="$(find runtime/onnxruntime -name 'libonnxruntime.*.dylib' -type f | head -n1)"
+              ln -sf "$(basename "$REAL_DYLIB")" runtime/onnxruntime/libonnxruntime.dylib
+            fi
+          fi
+
+      - name: Build Windows packages & checksums
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = '${{ matrix.target }}'
+          $arch = '${{ matrix.arch }}'
+          $relDir = "target/$target/release"
+          $outDir = 'dist-out'
+          Remove-Item -Recurse -Force $outDir, 'dist-stage' -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          $cargoToml = Get-Content -LiteralPath 'Cargo.toml' -Raw
+          if ($cargoToml -match '(?ms)\[workspace\.package\].*?^\s*version\s*=\s*"([^"]+)"') {
+              $version = $Matches[1]
+          } else {
+              throw 'Failed to parse version from Cargo.toml'
+          }
+
+          cargo packager --release --config Packager.toml --formats nsis,wix --binaries-dir $relDir --out-dir $outDir
+
+          $zipStage = "dist-stage/Orqis-Studio-$version-windows-$arch"
+          New-Item -ItemType Directory -Force -Path $zipStage | Out-Null
+          Copy-Item "$relDir/orqis-studio.exe", "$relDir/orqis-image-worker.exe", 'LICENSE', 'NOTICE' -Destination $zipStage -Force
+          Copy-Item 'configs' -Destination "$zipStage/configs" -Recurse -Force
+          Copy-Item 'apps/browser-extension' -Destination "$zipStage/browser-extension" -Recurse -Force
+          Copy-Item 'runtime/onnxruntime' -Destination "$zipStage/runtime/onnxruntime" -Recurse -Force
+          Copy-Item 'runtime/sherpa/*' -Destination $zipStage -Force
+          Compress-Archive -Path $zipStage -DestinationPath "$outDir/Orqis-Studio-$version-windows-$arch.zip" -Force
+
+          # Rename NSIS/WiX outputs with explicit arch suffix if cargo-packager omitted arch
+          Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -in '.exe', '.msi' } | ForEach-Object {
+              if ($_.Name -notmatch "(?i)$arch|x64|arm64") {
+                  $newName = "$($_.BaseName)-$arch$($_.Extension)"
+                  Rename-Item -LiteralPath $_.FullName -NewName $newName -Force
+              }
+          }
+
+          $sums = @()
+          Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -in '.exe', '.msi', '.zip' } | Sort-Object Name | ForEach-Object {
+              $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              $line = "$hash  $($_.Name)"
+              [IO.File]::WriteAllText("$($_.FullName).sha256", "$line`n")
+              $sums += $line
+          }
+          [IO.File]::WriteAllLines((Join-Path (Resolve-Path $outDir).Path 'SHA256SUMS.txt'), $sums)
+
+      - name: Build Linux packages & checksums
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="${{ matrix.target }}"
+          ARCH="${{ matrix.arch }}"
+          REL_DIR="target/${TARGET}/release"
+          OUT_DIR="dist-out"
+          rm -rf "$OUT_DIR" dist-stage
+          mkdir -p "$OUT_DIR"
+
+          VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")"
+
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export NO_STRIP=1
+          export LD_LIBRARY_PATH="${PWD}/${REL_DIR}:${PWD}/runtime/sherpa:${LD_LIBRARY_PATH:-}"
+          cargo packager --release --config Packager.toml --formats deb,appimage --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
+
+          RPM_ARCH="amd64"
+          if [ "$ARCH" = "arm64" ]; then
+            RPM_ARCH="arm64"
+          fi
+          cat >/tmp/nfpm.yaml <<EOF
+          name: "orqis-studio"
+          arch: "${RPM_ARCH}"
+          platform: "linux"
+          version: "${VERSION}"
+          release: "1"
+          maintainer: "Orqis Contributors"
+          description: "Local-first AI studio with chat, autonomous multi-agent workflows, image generation, and voice/vision desktop assistant."
+          license: "Apache-2.0"
+          contents:
+            - src: ${REL_DIR}/orqis-studio
+              dst: /usr/bin/orqis-studio
+              file_info:
+                mode: 0755
+            - src: ${REL_DIR}/orqis-image-worker
+              dst: /usr/bin/orqis-image-worker
+              file_info:
+                mode: 0755
+            - src: configs/
+              dst: /usr/lib/orqis-studio/configs
+            - src: apps/browser-extension/
+              dst: /usr/lib/orqis-studio/browser-extension
+            - src: runtime/onnxruntime/
+              dst: /usr/lib/orqis-studio/runtime/onnxruntime
+            - src: runtime/sherpa/
+              dst: /usr/lib/orqis-studio
+            - src: LICENSE
+              dst: /usr/share/doc/orqis-studio/LICENSE
+            - src: NOTICE
+              dst: /usr/share/doc/orqis-studio/NOTICE
+            - src: assets/brand/icon.png
+              dst: /usr/share/icons/hicolor/512x512/apps/orqis-studio.png
+          EOF
+          nfpm pkg --config /tmp/nfpm.yaml --packager rpm --target "$OUT_DIR/"
+
+          TAR_STAGE="dist-stage/Orqis-Studio-${VERSION}-linux-${ARCH}"
+          mkdir -p "$TAR_STAGE/runtime"
+          cp -P "$REL_DIR/orqis-studio" "$REL_DIR/orqis-image-worker" LICENSE NOTICE "$TAR_STAGE/"
+          cp -R configs "$TAR_STAGE/configs"
+          cp -R apps/browser-extension "$TAR_STAGE/browser-extension"
+          cp -RP runtime/onnxruntime "$TAR_STAGE/runtime/onnxruntime"
+          cp -RP runtime/sherpa/* "$TAR_STAGE/"
+          tar -C dist-stage -czf "${OUT_DIR}/Orqis-Studio-${VERSION}-linux-${ARCH}.tar.gz" "Orqis-Studio-${VERSION}-linux-${ARCH}"
+
+          (
+            cd "$OUT_DIR"
+            : > SHA256SUMS.txt
+            for f in *.deb *.rpm *.AppImage *.tar.gz; do
+              [ -f "$f" ] || continue
+              sha256sum "$f" | tee "${f}.sha256" >> SHA256SUMS.txt
+            done
+          )
+
+      - name: Build macOS packages & checksums
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="${{ matrix.target }}"
+          REL_DIR="target/${TARGET}/release"
+          OUT_DIR="dist-out"
+          rm -rf "$OUT_DIR" dist-stage
+          mkdir -p "$OUT_DIR"
+
+          VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")"
+
+          cargo packager --release --config Packager.toml --formats app,dmg --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
+
+          APP_BUNDLE="$(find "$OUT_DIR" -maxdepth 2 -name '*.app' -print -quit)"
+          if [ -z "$APP_BUNDLE" ]; then
+            echo "Error: Orqis Studio.app not produced" >&2
+            exit 1
+          fi
+          tar -C "$(dirname "$APP_BUNDLE")" -czf "${OUT_DIR}/Orqis-Studio-${VERSION}-macos-arm64.tar.gz" "$(basename "$APP_BUNDLE")"
+          rm -rf "$APP_BUNDLE"
+
+          (
+            cd "$OUT_DIR"
+            : > SHA256SUMS.txt
+            for f in *.dmg *.tar.gz; do
+              [ -f "$f" ] || continue
+              shasum -a 256 "$f" | tee "${f}.sha256" >> SHA256SUMS.txt
+            done
+          )
+
+      - name: Tier 3 verify Windows packages
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cargoToml = Get-Content -LiteralPath 'Cargo.toml' -Raw
+          if ($cargoToml -match '(?ms)\[workspace\.package\].*?^\s*version\s*=\s*"([^"]+)"') {
+              $version = $Matches[1]
+          } else {
+              throw 'Failed to parse version from Cargo.toml'
+          }
+          $staticFlag = '${{ matrix.static_only }}' -eq 'true'
+          Get-ChildItem -Path 'dist-out' -File | Where-Object { $_.Extension -in '.exe', '.msi', '.zip' } | ForEach-Object {
+              if ($staticFlag) {
+                  & pwsh -File scripts/verify-package.ps1 -Package $_.FullName -Target '${{ matrix.target }}' -ExpectedVersion $version -StaticOnly
+              } else {
+                  & pwsh -File scripts/verify-package.ps1 -Package $_.FullName -Target '${{ matrix.target }}' -ExpectedVersion $version
+              }
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Tier 3 verify Unix packages
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")"
+          for f in dist-out/*.deb dist-out/*.rpm dist-out/*.AppImage dist-out/*.dmg dist-out/*.tar.gz; do
+            [ -f "$f" ] || continue
+            bash scripts/verify-package.sh --package "$f" --target "${{ matrix.target }}" --version "$VERSION"
+          done
+
+      - name: Upload target packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist-out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all target artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify checksums & build combined SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          rm -f SHA256SUMS.txt
+          : > SHA256SUMS.txt
+          for f in *.exe *.msi *.zip *.deb *.rpm *.AppImage *.dmg *.tar.gz; do
+            [ -f "$f" ] || continue
+            sha256sum --check "${f}.sha256"
+            cat "${f}.sha256" >> SHA256SUMS.txt
+          done
+          test -s SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")"
+
+          IS_PRERELEASE="false"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            TITLE="Orqis Studio ${TAG}"
+            NOTES="Release ${TAG} built and Tier-3 verified across Windows (x64/ARM64), Linux (x64/ARM64), and macOS (ARM64)."
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            if [[ "${{ inputs.prerelease }}" == "true" ]]; then
+              IS_PRERELEASE="true"
+              TAG="preview-${GITHUB_SHA:0:12}"
+              TITLE="Orqis Studio preview (${GITHUB_SHA:0:12})"
+              NOTES="Prerelease snapshot built from commit ${GITHUB_SHA}."
+            else
+              TAG="v${VERSION}"
+              TITLE="Orqis Studio ${TAG}"
+              NOTES="Release ${TAG} built and Tier-3 verified across Windows (x64/ARM64), Linux (x64/ARM64), and macOS (ARM64)."
+            fi
+          else
+            IS_PRERELEASE="true"
+            TAG="preview-${GITHUB_SHA:0:12}"
+            TITLE="Orqis Studio preview (${GITHUB_SHA:0:12})"
+            NOTES="Rolling preview built from commit ${GITHUB_SHA}."
+          fi
+
+          FLAGS=()
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            FLAGS+=(--prerelease --latest=false)
+          else
+            FLAGS+=(--latest=true)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" "${FLAGS[@]}"
+          else
+            gh release create "$TAG" release-assets/* \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              "${FLAGS[@]}"
+          fi
