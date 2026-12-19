@@ -5,12 +5,25 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[[bin]]
+name = "orqis-studio"
+path = "src/main.rs"
+
+[features]
+default = []
+test-fakes = ["orqis-core/test-fakes", "orqis-server/test-fakes"]
+
 [dependencies]
 orqis-protocol = { path = "../orqis-protocol" }
+orqis-platform = { path = "../orqis-platform" }
+orqis-core = { path = "../orqis-core" }
+orqis-server = { path = "../orqis-server" }
 orqis-ui-kit = { path = "../orqis-ui-kit" }
 gpui = { workspace = true }
+gpui_platform = { workspace = true }
 gpui-component = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
 tokio-tungstenite = { workspace = true }
 reqwest = { workspace = true }
 futures-util = { workspace = true }
@@ -19,8 +32,16 @@ serde_json = { workspace = true }
 chrono = { workspace = true }
 dirs = { workspace = true }
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
 url = { workspace = true }
+base64 = { workspace = true }
+rfd = { workspace = true }
+open = { workspace = true }
+global-hotkey = { workspace = true }
+single-instance = { workspace = true }
+cpal = { workspace = true }
+rodio = { workspace = true }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
