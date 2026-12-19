@@ -1,53 +1,43 @@
 # Preparing a release
 
-1. Run `npm ci` in `apps/desktop` and `npm audit --audit-level=moderate`. Run all checks in [CONTRIBUTING.md](../CONTRIBUTING.md) from a clean source checkout.
-2. Confirm the Python and desktop versions match, and describe changes since the previous release.
-3. Exercise chat, an agent task, assistant setup and browser pairing, and image generation
-   on supported Windows hardware. Record model/runtime versions and relevant hardware.
-4. Build the engine and installer with [the packaging guide](packaging.md). Verify that
-   the bundled engine contains no research modules, experiment datasets or personal state.
-5. Install on a clean Windows account. Check model setup, local data paths, update behavior,
-   and that quitting Studio stops engine and inference processes.
-6. Include `LICENSE` and `NOTICE`; review dependency and bundled-runtime notices and model
-   redistribution terms. Model weights are separate downloads.
-7. Verify the publisher and timestamp on the signed app and installer, and check the Loom icons on the installer and app windows.
-8. Configure private vulnerability reporting and repository contribution settings, then
-   publish release notes and tested artifacts from the reviewed commit.
+## Release checklist
 
-## Windows previews from main
+1. Verify `Cargo.toml` workspace version (`[workspace.package].version`) and `Packager.toml` version match, and summarize changes since the previous release.
+2. Run all workspace checks from a clean checkout:
+   ```bash
+   cargo fmt --check
+   cargo clippy --workspace --all-targets -- -D warnings
+   cargo clippy -p orqis-engine -p orqis-server -p orqis-core --all-targets --features test-fakes -- -D warnings
+   cargo test --workspace   # use xvfb-run -a on headless Linux
+   node --test tests/browser_extension.test.cjs
+   ```
+3. Exercise chat, an autonomous agent run, assistant voice/desktop/browser pairing, and local image generation on supported hardware (Windows, Linux, macOS Apple Silicon). Record model/runtime versions and device details.
+4. Build and Tier 3 verify packages per [the packaging guide](packaging.md). Confirm packaged outputs include `LICENSE` and `NOTICE` and exclude research modules, experiment datasets, or personal state.
+5. Install and launch on a clean user account, checking first-run data paths (`<local_data>/Orqis/`), upgrades, and clean child-process shutdown on quit.
+6. Review third-party notices in `NOTICE` and dependency/runtime redistribution terms. Model weights are downloaded separately and carry their own licenses.
 
-The [Windows installer workflow](../.github/workflows/windows-release.yml) builds a
-Windows x64 installer on every push to `main`, including PR merges. It builds and
-smoke-tests the desktop app, bundles the Python engine, and silently installs the
-result on a clean runner. With signing enabled, it signs the app before embedding
-it in the installer, signs the installer, and verifies both signatures and their
-timestamps. It then publishes an installer and SHA-256 checksum as a
-[GitHub prerelease](https://github.com/AdeepaK2/orqis/releases) tagged
-`windows-<commit-sha>`. Stable releases still follow the checks above.
+## Automated GitHub Actions releases (`.github/workflows/release.yml`)
 
-Until signing is enabled, the installer is available as a workflow artifact for testing.
-Once enabled, any signing or verification failure stops publication.
+The release workflow replaces the legacy Windows-only Electron workflow (now archived at [legacy/.github/workflows/windows-release.yml](../legacy/.github/workflows/windows-release.yml)) and builds across all **5 targets**:
 
-### Enable automatic signing
+- `x86_64-pc-windows-msvc` (`.exe`, `.msi`, `.zip`)
+- `aarch64-pc-windows-msvc` (`.exe`, `.msi`, `.zip`)
+- `x86_64-unknown-linux-gnu` (`.deb`, `.rpm`, `.AppImage`, `.tar.gz`)
+- `aarch64-unknown-linux-gnu` (`.deb`, `.rpm`, `.AppImage`, `.tar.gz`)
+- `aarch64-apple-darwin` (`.dmg`, `.tar.gz`)
 
-1. Create an [Azure Artifact Signing account and Public Trust certificate profile](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart).
-   Public Trust availability depends on where the publisher is based.
-2. Configure [GitHub OIDC federation](https://github.com/Azure/artifact-signing-action/blob/main/docs/OIDC.md)
-   for the Entra application. Use the subject `repo:AdeepaK2/orqis:ref:refs/heads/main`
-   and grant the **Artifact Signing Certificate Profile Signer** role for the release
-   profile. The workflow uses short-lived credentials from GitHub.
-3. Under **Settings → Secrets and variables → Actions → Variables**, set
-   `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`,
-   `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE` and
-   `WINDOWS_PUBLISHER`. Use the certificate's publisher name for `WINDOWS_PUBLISHER`.
-   Set `WINDOWS_SIGNING_ENABLED` to `true` after the profile is ready. Run
-   **Windows installer** from `main` in the Actions tab to publish the first signed preview.
+Every build runs Tier 3 `scripts/verify-package.{sh,ps1}` and generates per-artifact `.sha256` files plus `SHA256SUMS.txt`.
 
-[SignPath Foundation](https://signpath.org/terms) offers publicly trusted signing
-for qualifying open-source projects and requires a manual signing approval for
-each release. If the publisher cannot use Azure Public Trust and needs unattended
-releases, use a publicly trusted signing provider that supports automated CI signing.
+### Channels
 
-Signing identifies the publisher and verifies file integrity. Windows
-[SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
-can take time to build for a new app.
+- **Preview releases from `main`:** Every push to `main` builds all 5 targets and publishes an **unsigned** rolling GitHub prerelease tagged `preview-<commit-sha>`.
+- **Stable releases:** Pushing a `v*` tag (or running `workflow_dispatch`) builds all 5 targets and publishes an **unsigned** GitHub release for that tag.
+
+### Unsigned binaries & future signing
+
+Current CI releases are **unsigned**. Depending on your OS:
+- **Windows:** SmartScreen / Smart App Control may warn on unsigned executables; verify `SHA256SUMS.txt` before running.
+- **macOS:** Gatekeeper may require right-click **Open** or clearing quarantine after verifying `SHA256SUMS.txt`.
+- **Linux:** `.AppImage`, `.deb`, `.rpm`, and `.tar.gz` artifacts can be verified directly against `SHA256SUMS.txt`.
+
+When adding code signing later (Azure Artifact Signing / SignPath on Windows, Developer ID + notarization on macOS), wire signing steps before checksum generation so `SHA256SUMS.txt` covers the final signed artifacts.
