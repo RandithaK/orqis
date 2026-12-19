@@ -22,7 +22,9 @@ use orqis_core::tools::filesystem::{
 };
 use orqis_core::tools::python_executor::{import_name, PythonSandbox};
 use orqis_core::tools::runner::{describe_call, ToolRunner};
-use orqis_core::tools::shell::{parse as shell_parse, run_command, truncate_output, FORBIDDEN_CHARS};
+use orqis_core::tools::shell::{
+    parse as shell_parse, run_command, truncate_output, FORBIDDEN_CHARS,
+};
 use orqis_core::tools::tables::inspect_table;
 use orqis_core::tools::web::{html_to_text, web_fetch, web_search};
 use orqis_core::traits::{CoreError, SpeechPipeline, ToolExecutor};
@@ -203,7 +205,11 @@ impl DesktopBackend for TestDesktopBackend {
         })
     }
 
-    fn perform_action(&self, _window_id: &str, _action: DesktopAction) -> Result<String, PlatformError> {
+    fn perform_action(
+        &self,
+        _window_id: &str,
+        _action: DesktopAction,
+    ) -> Result<String, PlatformError> {
         Ok("ok".into())
     }
 
@@ -225,23 +231,17 @@ fn filesystem_guard_tools_tables_and_snapshot_restore() {
     fs::create_dir_all(&rw_dir).unwrap();
     fs::create_dir_all(&outside).unwrap();
 
-    fs::write(ro_dir.join("ref.txt"), "reference line 1\nreference line 2\n").unwrap();
+    fs::write(
+        ro_dir.join("ref.txt"),
+        "reference line 1\nreference line 2\n",
+    )
+    .unwrap();
     fs::write(outside.join("secret.txt"), "do not read").unwrap();
 
     let guard = WorkspaceGuard::new(
         vec![
-            Root {
-                path: rw_dir.clone(),
-                mode: FolderMode::Readwrite,
-                label: "workspace".into(),
-                builtin: false,
-            },
-            Root {
-                path: ro_dir.clone(),
-                mode: FolderMode::Read,
-                label: "readonly".into(),
-                builtin: true,
-            },
+            Root::new(rw_dir.clone(), FolderMode::Readwrite, "workspace", false),
+            Root::new(ro_dir.clone(), FolderMode::Read, "readonly", true),
         ],
         snaps.clone(),
         true,
@@ -267,7 +267,10 @@ fn filesystem_guard_tools_tables_and_snapshot_restore() {
     // Read from readonly root succeeds
     let ro_file = ro_dir.join("ref.txt").to_string_lossy().into_owned();
     let read_ro = read_file(&guard, &ro_file, 1, 10, 100_000).unwrap();
-    assert!(read_ro["content"].as_str().unwrap().contains("reference line 1"));
+    assert!(read_ro["content"]
+        .as_str()
+        .unwrap()
+        .contains("reference line 1"));
 
     // Write -> snapshot -> edit -> snapshot -> delete -> restore
     let w_out = write_file(&guard, "sub/doc.txt", "alpha\nbeta\ngamma\n").unwrap();
@@ -298,11 +301,11 @@ fn filesystem_guard_tools_tables_and_snapshot_restore() {
 
     // list_directory & search_files
     let listed = list_directory(&guard, ".", true, 50).unwrap();
-    assert!(listed["entries"].as_array().unwrap().iter().any(|e| {
-        e["path"]
-            .as_str()
-            .is_some_and(|p| p.ends_with("doc.txt"))
-    }));
+    assert!(listed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| { e["path"].as_str().is_some_and(|p| p.ends_with("doc.txt")) }));
     let searched = search_files(&guard, "*.txt", ".", Some("gamma"), 20).unwrap();
     assert!(!searched["matches"].as_array().unwrap().is_empty());
 
@@ -339,12 +342,7 @@ async fn shell_python_web_and_tool_runner_approvals_and_permissions() {
     assert_eq!(parsed, vec!["echo", "hello world"]);
 
     let guard = WorkspaceGuard::new(
-        vec![Root {
-            path: ws.clone(),
-            mode: FolderMode::Readwrite,
-            label: "ws".into(),
-            builtin: true,
-        }],
+        vec![Root::new(ws.clone(), FolderMode::Readwrite, "ws", true)],
         tmp.path().join("snaps"),
         false,
     );
@@ -365,10 +363,7 @@ async fn shell_python_web_and_tool_runner_approvals_and_permissions() {
     .await
     .unwrap();
     assert_eq!(cmd_out["exit_code"], 0);
-    assert!(cmd_out["output"]
-        .as_str()
-        .unwrap()
-        .contains("hello-orqis"));
+    assert!(cmd_out["output"].as_str().unwrap().contains("hello-orqis"));
 
     let trunc = truncate_output(&"a".repeat(200), 50);
     assert!(trunc.len() < 200);
@@ -420,13 +415,18 @@ async fn shell_python_web_and_tool_runner_approvals_and_permissions() {
         let _lock = ENV_LOCK.lock().await;
         let _g = EnvGuard::set("ORQIS_TEST_FAKES", "0");
         let search_url = format!("http://{addr}/search");
-        let sr = web_search("rust", 5, 4000, Some(&search_url)).await.unwrap();
+        let sr = web_search("rust", 5, 4000, Some(&search_url))
+            .await
+            .unwrap();
         assert_eq!(sr["results"][0]["title"], "Example Doc");
         assert_eq!(sr["results"][0]["url"], "https://example.org/doc");
 
         let fetch_url = format!("http://{addr}/page");
         let fr = web_fetch(&fetch_url, 4000).await.unwrap();
-        assert!(fr["content"].as_str().unwrap().contains("Orqis fetch works"));
+        assert!(fr["content"]
+            .as_str()
+            .unwrap()
+            .contains("Orqis fetch works"));
     }
 
     // 4. ToolRunner groups, roots, approval queue (delete_file always_ask), remember, failure_reason
@@ -532,7 +532,11 @@ async fn image_service_gallery_downloads_and_worker_ipc_lifecycle() {
     assert_eq!(slugify("A Red Fox! 42", 40), "a-red-fox-42");
     fs::write(tmp.path().join("fox.png"), b"png1").unwrap();
     let uniq = unique_path(&tmp.path().join("fox.png")).unwrap();
-    assert!(uniq.file_name().unwrap().to_string_lossy().contains("fox-2"));
+    assert!(uniq
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .contains("fox-2"));
 
     let cfg = ImageConfig {
         output_folder: "images".into(),
@@ -564,9 +568,8 @@ async fn image_service_gallery_downloads_and_worker_ipc_lifecycle() {
         ..ImageConfig::default()
     };
     let bus = EventBus::new(64);
-    let history = Arc::new(
-        ConversationStore::open(tmp.path().join("data").join("orqis.db")).unwrap(),
-    );
+    let history =
+        Arc::new(ConversationStore::open(tmp.path().join("data").join("orqis.db")).unwrap());
     let svc = Arc::new(ImageService::new(
         tmp.path().join("data"),
         tmp.path().join("models"),
@@ -617,11 +620,13 @@ async fn image_service_gallery_downloads_and_worker_ipc_lifecycle() {
     }
     assert!(svc.installed("sd-test"));
 
-    // Setup portable shell mock worker simulating JSON-lines IPC
-    let mock_worker = tmp.path().join("mock_worker.sh");
-    fs::write(
-        &mock_worker,
-        r#"#!/bin/sh
+    // Setup portable cross-platform mock worker simulating JSON-lines IPC
+    #[cfg(unix)]
+    {
+        let mock_worker = tmp.path().join("mock_worker.sh");
+        fs::write(
+            &mock_worker,
+            r#"#!/bin/sh
 echo "{\"event\":\"ready\",\"id\":null,\"pid\":$$}"
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
@@ -640,15 +645,56 @@ while IFS= read -r line; do
   esac
 done
 "#,
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
+        )
+        .unwrap();
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&mock_worker, fs::Permissions::from_mode(0o755)).unwrap();
+        svc.set_worker_command(vec!["/bin/sh".into(), mock_worker.to_string_lossy().into()]);
     }
-
-    svc.set_worker_command(vec!["/bin/sh".into(), mock_worker.to_string_lossy().into()]);
+    #[cfg(windows)]
+    {
+        let mock_worker = tmp.path().join("mock_worker.ps1");
+        fs::write(
+            &mock_worker,
+            r#"[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+function Send-Ev($obj) {
+    [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress))
+    [Console]::Out.Flush()
+}
+Send-Ev @{ event = "ready"; id = $null; pid = $PID }
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+    $req = $line | ConvertFrom-Json
+    $id = $req.id
+    switch ($req.cmd) {
+        "ping" { Send-Ev @{ event = "pong"; id = $id; loaded = $null } }
+        "release" { Send-Ev @{ event = "released"; id = $id } }
+        "quit" { Send-Ev @{ event = "bye"; id = $id }; exit 0 }
+        "generate" {
+            $out = [string]$req.out
+            $dir = Split-Path -Parent $out
+            if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+            [System.IO.File]::WriteAllBytes($out, [byte[]](0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0x46,0x41,0x4B,0x45,0x50,0x4E,0x47))
+            Send-Ev @{ event = "loading"; id = $id }
+            Send-Ev @{ event = "progress"; id = $id; step = 1; steps = 2 }
+            Send-Ev @{ event = "done"; id = $id; path = $out; load_s = 0.01; generate_s = 0.05; device = "cpu" }
+        }
+    }
+}
+"#,
+        )
+        .unwrap();
+        svc.set_worker_command(vec![
+            "powershell.exe".into(),
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-ExecutionPolicy".into(),
+            "Bypass".into(),
+            "-File".into(),
+            mock_worker.to_string_lossy().into(),
+        ]);
+    }
     assert!(svc.ready());
 
     let out_dir = tmp.path().join("out");
@@ -782,7 +828,11 @@ async fn assistant_speech_browser_pairing_memories_turns_and_audio_auth() {
         &json!({"tab_id": 1, "snapshot_id": "s1", "action": "click", "element_id": "e1"})
     )
     .is_ok());
-    assert!(validate_args(browser_spec, &json!({"tab_id": 1, "snapshot_id": "s1", "action": "bad_action"})).is_err());
+    assert!(validate_args(
+        browser_spec,
+        &json!({"tab_id": 1, "snapshot_id": "s1", "action": "bad_action"})
+    )
+    .is_err());
     assert!(needs_approval(
         "browser_action",
         &json!({"action": "fill", "text": "my password is secret"}),
@@ -798,9 +848,8 @@ async fn assistant_speech_browser_pairing_memories_turns_and_audio_auth() {
     fs::copy(fixtures.join("small.gguf"), models_dir.join("small.gguf")).unwrap();
 
     let bus = EventBus::new(128);
-    let history = Arc::new(
-        ConversationStore::open(tmp.path().join("data").join("orqis.db")).unwrap(),
-    );
+    let history =
+        Arc::new(ConversationStore::open(tmp.path().join("data").join("orqis.db")).unwrap());
     let models_cfg = ModelsConfig {
         runtime: RuntimeConfig::default(),
         models: vec![ModelSpec {
@@ -946,9 +995,16 @@ async fn assistant_speech_browser_pairing_memories_turns_and_audio_auth() {
     assert!(svc.handle_audio_binary(&[0u8; 640]).await.is_ok());
 
     // Memories CRUD via history + AssistantService wrappers
-    let seed_conv = history.create_conversation("Pref", "assistant", None).unwrap();
+    let seed_conv = history
+        .create_conversation("Pref", "assistant", None)
+        .unwrap();
     let seed_msg = history
-        .add_message(&seed_conv.id, "user", "keep it concise", NewMessageFields::default())
+        .add_message(
+            &seed_conv.id,
+            "user",
+            "keep it concise",
+            NewMessageFields::default(),
+        )
         .unwrap();
     history
         .remember("concise", "Prefer concise replies", &seed_msg.id)
