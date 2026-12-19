@@ -42,13 +42,43 @@ fn find_ort_dylib() -> Option<PathBuf> {
         if let Some(dir) = exe.parent() {
             for name in lib_names {
                 let mut candidates = vec![
-                    dir.join(name),
                     dir.join("runtime").join("onnxruntime").join(name),
                     dir.join("onnxruntime").join(name),
                 ];
                 if let Some(parent) = dir.parent() {
-                    candidates.push(parent.join(name));
+                    candidates.push(parent.join("Frameworks").join(name));
                     candidates.push(parent.join("runtime").join("onnxruntime").join(name));
+                    candidates.push(
+                        parent
+                            .join("Resources")
+                            .join("runtime")
+                            .join("onnxruntime")
+                            .join(name),
+                    );
+                    candidates.push(
+                        parent
+                            .join("lib")
+                            .join("orqis-studio")
+                            .join("runtime")
+                            .join("onnxruntime")
+                            .join(name),
+                    );
+                    candidates.push(
+                        parent
+                            .join("lib")
+                            .join("Orqis Studio")
+                            .join("runtime")
+                            .join("onnxruntime")
+                            .join(name),
+                    );
+                }
+                candidates
+                    .push(PathBuf::from("/usr/lib/orqis-studio/runtime/onnxruntime").join(name));
+                candidates
+                    .push(PathBuf::from("/usr/lib/Orqis Studio/runtime/onnxruntime").join(name));
+                candidates.push(dir.join(name));
+                if let Some(parent) = dir.parent() {
+                    candidates.push(parent.join(name));
                 }
                 for cand in candidates {
                     if cand.is_file() {
