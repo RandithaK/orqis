@@ -79,7 +79,7 @@ impl WorkspaceGuard {
 
     pub fn root_of(&self, p: &Path) -> Option<&Root> {
         let mut sorted: Vec<&Root> = self.roots.iter().collect();
-        sorted.sort_by(|a, b| b.path.as_os_str().len().cmp(&a.path.as_os_str().len()));
+        sorted.sort_by_key(|a| std::cmp::Reverse(a.path.as_os_str().len()));
         sorted.into_iter().find(|r| path_within(p, &r.path))
     }
 
