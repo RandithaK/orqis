@@ -47,11 +47,7 @@ impl EventSubscriber {
     }
 
     pub fn len(&self) -> usize {
-        self.inner
-            .buf
-            .lock()
-            .map(|g| g.len())
-            .unwrap_or(0)
+        self.inner.buf.lock().map(|g| g.len()).unwrap_or(0)
     }
 
     pub fn is_empty(&self) -> bool {

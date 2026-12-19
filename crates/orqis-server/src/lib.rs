@@ -29,7 +29,10 @@ pub fn build_router(engine: Arc<Engine>) -> Router {
         // ---- Models, Catalog, Downloads & Storage (12) -----------------------------------------
         .route("/api/runtime", get(routes::models::runtime))
         .route("/api/models", get(routes::models::list_models))
-        .route("/api/models/{model_id}/load", post(routes::models::load_model))
+        .route(
+            "/api/models/{model_id}/load",
+            post(routes::models::load_model),
+        )
         .route(
             "/api/models/{model_id}/unload",
             post(routes::models::unload_model),

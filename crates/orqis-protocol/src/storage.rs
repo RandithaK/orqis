@@ -208,7 +208,9 @@ impl AssistantSettings {
             return Err(DomainError::bad_request("voice must be between 0 and 27"));
         }
         if !(0.7..=1.4).contains(&self.speed) || !self.speed.is_finite() {
-            return Err(DomainError::bad_request("speed must be between 0.7 and 1.4"));
+            return Err(DomainError::bad_request(
+                "speed must be between 0.7 and 1.4",
+            ));
         }
         if !(5..=120).contains(&self.followup_seconds) {
             return Err(DomainError::bad_request(
@@ -326,7 +328,10 @@ impl ModelMeta {
         if layers == 0.0 || kv_heads == 0.0 || head_dim == 0.0 {
             return None;
         }
-        Some(2.0 * layers * kv_heads * head_dim * (ctx as f64) * bytes_per_value / (1024.0 * 1024.0 * 1024.0))
+        Some(
+            2.0 * layers * kv_heads * head_dim * (ctx as f64) * bytes_per_value
+                / (1024.0 * 1024.0 * 1024.0),
+        )
     }
 
     pub fn kv_values_per_token(&self) -> Option<u64> {

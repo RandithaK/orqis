@@ -89,11 +89,7 @@ impl SettingsStore {
             bus,
         };
         Self::apply_file(&mut inner, &saved);
-        inner.flash_attn_at_start = inner
-            .runtime
-            .read()
-            .map(|r| r.flash_attn)
-            .unwrap_or(true);
+        inner.flash_attn_at_start = inner.runtime.read().map(|r| r.flash_attn).unwrap_or(true);
         Self {
             inner: Arc::new(RwLock::new(inner)),
         }
@@ -277,7 +273,8 @@ impl SettingsStore {
     fn build_view(inner: &SettingsInner) -> SettingsView {
         let hw = inner.hardware.read().unwrap_or_else(|e| e.into_inner());
         let rt = inner.runtime.read().unwrap_or_else(|e| e.into_inner());
-        let restart = rt.provider == ProviderKind::Ollama && rt.flash_attn != inner.flash_attn_at_start;
+        let restart =
+            rt.provider == ProviderKind::Ollama && rt.flash_attn != inner.flash_attn_at_start;
         let mut customised = Vec::new();
         if inner.saved.batch_size.is_some() {
             customised.push("batch_size".to_string());

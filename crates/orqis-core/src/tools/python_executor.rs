@@ -165,7 +165,8 @@ impl PythonSandbox {
 
         #[cfg(windows)]
         let path_val = {
-            let sys_root = std::env::var("SYSTEMROOT").unwrap_or_else(|_| r"C:\Windows".to_string());
+            let sys_root =
+                std::env::var("SYSTEMROOT").unwrap_or_else(|_| r"C:\Windows".to_string());
             let system32 = Path::new(&sys_root).join("System32");
             format!("{scripts_dir};{}", system32.display())
         };

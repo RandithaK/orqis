@@ -149,7 +149,11 @@ pub fn build_steps(
             .unwrap_or(fallback_agent)
             .to_string();
 
-        let raw_title = raw.get("title").and_then(Value::as_str).unwrap_or("").trim();
+        let raw_title = raw
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
         let stripped_title = step_prefix_re().replace(raw_title, "");
         let title = {
             let t = truncate_chars(stripped_title.trim(), 120);
@@ -160,7 +164,11 @@ pub fn build_steps(
             }
         };
 
-        let raw_short = raw.get("short").and_then(Value::as_str).unwrap_or("").trim();
+        let raw_short = raw
+            .get("short")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
         let stripped_short = step_prefix_re().replace(raw_short, "");
         let short_base = if stripped_short.trim().is_empty() {
             title.as_str()

@@ -278,7 +278,10 @@ mod tests {
             "echo $(whoami)",
         ] {
             let err = parse(bad, &allow).unwrap_err().to_string();
-            assert!(err.contains("chaining"), "unexpected error for {bad}: {err}");
+            assert!(
+                err.contains("chaining"),
+                "unexpected error for {bad}: {err}"
+            );
         }
 
         assert_eq!(

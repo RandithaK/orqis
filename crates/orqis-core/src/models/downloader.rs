@@ -119,9 +119,7 @@ impl DownloadManager {
 
     pub fn is_running(&self, key: &str) -> bool {
         let guard = self.tasks.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .get(key)
-            .is_some_and(|t| !*t.done_rx.borrow())
+        guard.get(key).is_some_and(|t| !*t.done_rx.borrow())
     }
 
     pub fn start(&self, key: &str, url: &str, file: &str) -> Result<DownloadStatus, CoreError> {
@@ -335,32 +333,34 @@ impl DownloadManager {
         let ps_cb = Arc::clone(&progress_state);
         let key_cb = key.to_string();
 
-        let cb: NativePullProgressCb = Arc::new(move |completed: u64, total: u64, _status: &str| {
-            let emit_snap = {
-                let mut guard = ps_cb.lock().unwrap_or_else(|e| e.into_inner());
-                let (ref mut cur, ref mut win_start, ref mut win_bytes, ref mut last_emit) = *guard;
-                let delta = completed.saturating_sub(cur.received);
-                cur.received = completed;
-                cur.total = if total > 0 { Some(total) } else { cur.total };
-                *win_bytes += delta;
-                let now = Instant::now();
-                let elapsed = now.duration_since(*win_start).as_secs_f64();
-                if elapsed >= 1.0 {
-                    cur.bytes_per_s = *win_bytes as f64 / elapsed;
-                    *win_start = now;
-                    *win_bytes = 0;
+        let cb: NativePullProgressCb =
+            Arc::new(move |completed: u64, total: u64, _status: &str| {
+                let emit_snap = {
+                    let mut guard = ps_cb.lock().unwrap_or_else(|e| e.into_inner());
+                    let (ref mut cur, ref mut win_start, ref mut win_bytes, ref mut last_emit) =
+                        *guard;
+                    let delta = completed.saturating_sub(cur.received);
+                    cur.received = completed;
+                    cur.total = if total > 0 { Some(total) } else { cur.total };
+                    *win_bytes += delta;
+                    let now = Instant::now();
+                    let elapsed = now.duration_since(*win_start).as_secs_f64();
+                    if elapsed >= 1.0 {
+                        cur.bytes_per_s = *win_bytes as f64 / elapsed;
+                        *win_start = now;
+                        *win_bytes = 0;
+                    }
+                    if now.duration_since(*last_emit).as_secs_f64() >= 0.5 {
+                        *last_emit = now;
+                        Some(cur.clone())
+                    } else {
+                        None
+                    }
+                };
+                if let Some(snap) = emit_snap {
+                    mgr_cb.update_and_emit(&key_cb, snap);
                 }
-                if now.duration_since(*last_emit).as_secs_f64() >= 0.5 {
-                    *last_emit = now;
-                    Some(cur.clone())
-                } else {
-                    None
-                }
-            };
-            if let Some(snap) = emit_snap {
-                mgr_cb.update_and_emit(&key_cb, snap);
-            }
-        });
+            });
 
         let outcome = tokio::select! {
             biased;
@@ -621,7 +621,11 @@ impl DownloadManager {
             }
         }
         self.emit_status(&st);
-        let cb = self.on_finish.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let cb = self
+            .on_finish
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         if let Some(callback) = cb {
             callback(&st);
         }

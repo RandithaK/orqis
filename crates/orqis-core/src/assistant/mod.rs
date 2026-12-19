@@ -3,7 +3,9 @@ pub mod service;
 pub mod speech;
 pub mod tools;
 
-pub use browser::{is_valid_extension_origin, sha256_hex, BrowserBridge, BrowserConnection, BrowserSocketFrame};
+pub use browser::{
+    is_valid_extension_origin, sha256_hex, BrowserBridge, BrowserConnection, BrowserSocketFrame,
+};
 pub use service::{AssistantDeps, AssistantService, AudioConnection, AudioOutgoingFrame};
 #[cfg(feature = "test-fakes")]
 pub use speech::FakeSpeechPipeline;

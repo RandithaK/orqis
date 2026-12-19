@@ -16,9 +16,8 @@ use orqis_core::settings::SettingsStore;
 use orqis_core::traits::{CoreError, InferenceProvider, ModelRecord, ModelState};
 use orqis_platform::{pid_exists, NullGpu};
 use orqis_protocol::{
-    Attachment, FolderMode, HardwareConfig, ModelConfigPatch, ModelMeta,
-    ModelProfile, ModelSource, ModelSpec, ModelsConfig, RuntimeConfig, SettingsPatch,
-    ToolRootEntry,
+    Attachment, FolderMode, HardwareConfig, ModelConfigPatch, ModelMeta, ModelProfile, ModelSource,
+    ModelSpec, ModelsConfig, RuntimeConfig, SettingsPatch, ToolRootEntry,
 };
 use rusqlite::Connection;
 use serde_json::json;
@@ -263,8 +262,11 @@ fn registry_discovers_models_persists_overrides_emits_events_and_keeps_state() {
         Some(overrides_path.clone()),
     );
 
-    let by_id: BTreeMap<String, ModelRecord> =
-        reg.list().into_iter().map(|r| (r.id().to_string(), r)).collect();
+    let by_id: BTreeMap<String, ModelRecord> = reg
+        .list()
+        .into_iter()
+        .map(|r| (r.id().to_string(), r))
+        .collect();
     assert_eq!(by_id.len(), 4);
     assert!(by_id.contains_key("my-custom-model-q4"));
     assert!(by_id["small"].installed());
@@ -538,7 +540,11 @@ async fn model_manager_load_unload_budgets_profiles_and_reconcile() {
 
 async fn spawn_range_http_server(
     payload: Vec<u8>,
-) -> (String, Arc<Mutex<Vec<Option<String>>>>, tokio::task::JoinHandle<()>) {
+) -> (
+    String,
+    Arc<Mutex<Vec<Option<String>>>>,
+    tokio::task::JoinHandle<()>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let ranges = Arc::new(Mutex::new(Vec::new()));
@@ -568,7 +574,8 @@ async fn spawn_range_http_server(
                 ranges_inner.lock().unwrap().push(range_hdr.clone());
 
                 if path == "/missing.gguf" {
-                    let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let resp =
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                     let _ = sock.write_all(resp.as_bytes()).await;
                     return;
                 }
@@ -637,10 +644,7 @@ async fn downloads_http_resume_404_and_path_traversal() {
         assert_eq!(st.received, payload.len() as u64);
         assert_eq!(fs::read(tmp.0.join("m.gguf")).unwrap(), payload);
         assert!(!tmp.0.join("m.gguf.part").exists());
-        assert_eq!(
-            ranges.lock().unwrap()[0].as_deref(),
-            Some("bytes=1000-")
-        );
+        assert_eq!(ranges.lock().unwrap()[0].as_deref(), Some("bytes=1000-"));
 
         // 404 reported cleanly
         mgr.start("err", &format!("{base_url}/missing.gguf"), "missing.gguf")
@@ -663,7 +667,9 @@ fn history_roundtrip_wal_fk_pre_m4_migration_and_crash_recovery() {
     let db_path = tmp.0.join("orqis.db");
     let store = ConversationStore::open(&db_path).unwrap();
 
-    let conv = store.create_conversation("Sales questions", "chat", None).unwrap();
+    let conv = store
+        .create_conversation("Sales questions", "chat", None)
+        .unwrap();
     let user_msg = store
         .add_message(
             &conv.id,
@@ -705,17 +711,21 @@ fn history_roundtrip_wal_fk_pre_m4_migration_and_crash_recovery() {
         msgs.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(),
         vec!["user", "assistant"]
     );
-    assert_eq!(
-        msgs[0].attachments.as_ref().unwrap()[0].name,
-        "sales.csv"
-    );
+    assert_eq!(msgs[0].attachments.as_ref().unwrap()[0].name, "sales.csv");
     assert_eq!(msgs[1].stats, Some(json!({"tok_s": 100.0})));
     assert_eq!(msgs[1].content, "Online sales.");
 
     // Search, rename, delete
-    let b = store.create_conversation("Thesis notes", "chat", None).unwrap();
+    let b = store
+        .create_conversation("Thesis notes", "chat", None)
+        .unwrap();
     store
-        .add_message(&b.id, "user", "Summarise the routing survey", NewMessageFields::default())
+        .add_message(
+            &b.id,
+            "user",
+            "Summarise the routing survey",
+            NewMessageFields::default(),
+        )
         .unwrap();
     let listed = store.list_conversations(None, None, 50, None).unwrap();
     assert_eq!(listed[0].id, b.id);
@@ -726,7 +736,10 @@ fn history_roundtrip_wal_fk_pre_m4_migration_and_crash_recovery() {
     assert_eq!(hits[0].id, b.id);
 
     store.rename(&conv.id, "Q3 sales").unwrap();
-    assert_eq!(store.conversation(&conv.id).unwrap().unwrap().title, "Q3 sales");
+    assert_eq!(
+        store.conversation(&conv.id).unwrap().unwrap().title,
+        "Q3 sales"
+    );
 
     // Memory cascade via foreign_keys=ON
     store
@@ -785,7 +798,10 @@ fn history_roundtrip_wal_fk_pre_m4_migration_and_crash_recovery() {
     }
 
     // Pre-M4 golden fixture migration (`tests/fixtures/orqis_data/orqis_pre_m4.db`)
-    let fixtures_data = repo_root().join("tests").join("fixtures").join("orqis_data");
+    let fixtures_data = repo_root()
+        .join("tests")
+        .join("fixtures")
+        .join("orqis_data");
     let pre_m4 = fixtures_data.join("orqis_pre_m4.db");
     let mig_db = tmp.0.join("pre_m4_copy.db");
     fs::copy(&pre_m4, &mig_db).unwrap();
@@ -833,13 +849,18 @@ async fn lifecycle_child_exit_and_engine_settings_persistence() {
     // Engine start/stop + SettingsStore persistence & ceiling cap
     let tmp = TempDir::new("lifecycle");
     let cfg_dir = tmp.0.join("configs");
-    copy_dir_recursive(&repo_root().join("tests").join("fixtures").join("configs"), &cfg_dir);
+    copy_dir_recursive(
+        &repo_root().join("tests").join("fixtures").join("configs"),
+        &cfg_dir,
+    );
     let data_dir = tmp.0.join("data");
     let models_dir = tmp.0.join("models");
     seed_fixture_models(&models_dir);
 
     {
-        let engine = Engine::create_with_dirs(cfg_dir.clone(), data_dir.clone(), models_dir.clone()).unwrap();
+        let engine =
+            Engine::create_with_dirs(cfg_dir.clone(), data_dir.clone(), models_dir.clone())
+                .unwrap();
         engine.start().await;
         let view = engine
             .update_settings(SettingsPatch {
@@ -924,7 +945,12 @@ fn projects_crud_files_tree_artifacts_and_clear_history() {
     let tree = store.project_files(&p.id).unwrap().unwrap();
     assert_eq!(tree.tree.len(), 2); // .git and node_modules skipped
     assert_eq!(
-        store.project_artifacts(&p.id).unwrap().unwrap().artifacts.len(),
+        store
+            .project_artifacts(&p.id)
+            .unwrap()
+            .unwrap()
+            .artifacts
+            .len(),
         0
     );
 
@@ -935,12 +961,20 @@ fn projects_crud_files_tree_artifacts_and_clear_history() {
     assert_eq!(store.projects().unwrap()[0].conversation_count, Some(1));
     assert!(store.delete_project(&p.id).unwrap());
     assert!(store.project(&p.id).unwrap().is_none());
-    assert!(store.conversation(&conv.id).unwrap().unwrap().project.is_none());
+    assert!(store
+        .conversation(&conv.id)
+        .unwrap()
+        .unwrap()
+        .project
+        .is_none());
 
     // Clearing all conversations keeps projects
     let p2 = store.create_project("Keep me", None, "", "").unwrap();
     assert_eq!(store.delete_all().unwrap(), 1);
-    assert!(store.list_conversations(None, None, 50, None).unwrap().is_empty());
+    assert!(store
+        .list_conversations(None, None, 50, None)
+        .unwrap()
+        .is_empty());
     assert!(store.project(&p2.id).unwrap().is_some());
 }
 

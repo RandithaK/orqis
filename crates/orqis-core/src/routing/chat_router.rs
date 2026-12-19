@@ -46,8 +46,10 @@ fn tools_re() -> &'static Regex {
 fn vision_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)\b(screenshot|vision|ocr|look at (?:this|the) (?:image|screen|photo|picture))\b")
-            .expect("valid vision regex")
+        Regex::new(
+            r"(?i)\b(screenshot|vision|ocr|look at (?:this|the) (?:image|screen|photo|picture))\b",
+        )
+        .expect("valid vision regex")
     })
 }
 

@@ -126,7 +126,10 @@ impl ConversationStore {
         }
     }
 
-    fn with_conn<T>(&self, f: impl FnOnce(&Connection) -> Result<T, CoreError>) -> Result<T, CoreError> {
+    fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
         let guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let conn = guard
             .as_ref()
@@ -279,7 +282,8 @@ impl ConversationStore {
 
     pub fn delete(&self, conv_id: &str) -> Result<bool, CoreError> {
         self.with_conn(|conn| {
-            let count = conn.execute("DELETE FROM conversations WHERE id = ?1", params![conv_id])?;
+            let count =
+                conn.execute("DELETE FROM conversations WHERE id = ?1", params![conv_id])?;
             Ok(count > 0)
         })
     }
@@ -482,7 +486,10 @@ impl ConversationStore {
 
         let id_idx = values.len() + 1;
         values.push(SqlValue::Text(msg_id.to_string()));
-        let sql = format!("UPDATE messages SET {} WHERE id = ?{id_idx}", clauses.join(", "));
+        let sql = format!(
+            "UPDATE messages SET {} WHERE id = ?{id_idx}",
+            clauses.join(", ")
+        );
 
         self.with_conn(|conn| {
             conn.execute(&sql, rusqlite::params_from_iter(values.iter()))?;
@@ -687,7 +694,10 @@ impl ConversationStore {
         }
     }
 
-    pub fn project_files(&self, project_id: &str) -> Result<Option<ProjectFilesResponse>, CoreError> {
+    pub fn project_files(
+        &self,
+        project_id: &str,
+    ) -> Result<Option<ProjectFilesResponse>, CoreError> {
         let Some(proj) = self.project(project_id)? else {
             return Ok(None);
         };
@@ -776,19 +786,20 @@ impl ConversationStore {
                 };
                 let created_at = step.finished_at.unwrap_or(run.updated_at);
                 for raw_path in &step.files_abs {
-                    let resolved = std::fs::canonicalize(raw_path)
-                        .unwrap_or_else(|_| PathBuf::from(raw_path));
-                    out.entry(resolved.clone()).or_insert_with(|| ArtifactEntry {
-                        path: resolved.to_string_lossy().to_string(),
-                        run_id: run.id.clone(),
-                        conversation_id: run.conversation_id.clone(),
-                        task: task.clone(),
-                        agent: agent.clone(),
-                        created_at,
-                        name: String::new(),
-                        exists: false,
-                        size: None,
-                    });
+                    let resolved =
+                        std::fs::canonicalize(raw_path).unwrap_or_else(|_| PathBuf::from(raw_path));
+                    out.entry(resolved.clone())
+                        .or_insert_with(|| ArtifactEntry {
+                            path: resolved.to_string_lossy().to_string(),
+                            run_id: run.id.clone(),
+                            conversation_id: run.conversation_id.clone(),
+                            task: task.clone(),
+                            agent: agent.clone(),
+                            created_at,
+                            name: String::new(),
+                            exists: false,
+                            size: None,
+                        });
                 }
             }
         }
@@ -847,9 +858,8 @@ impl ConversationStore {
 
     pub fn runs_for(&self, conv_id: &str) -> Result<Vec<Workflow>, CoreError> {
         self.with_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT data FROM runs WHERE conversation_id = ?1 ORDER BY created_at",
-            )?;
+            let mut stmt = conn
+                .prepare("SELECT data FROM runs WHERE conversation_id = ?1 ORDER BY created_at")?;
             let rows = stmt.query_map(params![conv_id], |row| row.get::<_, String>(0))?;
             let mut out = Vec::new();
             for r in rows {
@@ -927,9 +937,7 @@ fn walk_tree(
         let is_dir = ft.is_dir();
         entries.push((is_dir, name, entry.path(), is_symlink));
     }
-    entries.sort_by(|a, b| {
-        (!a.0, a.1.to_lowercase()).cmp(&(!b.0, b.1.to_lowercase()))
-    });
+    entries.sort_by(|a, b| (!a.0, a.1.to_lowercase()).cmp(&(!b.0, b.1.to_lowercase())));
 
     let mut nodes = Vec::new();
     for (is_dir, name, path, is_symlink) in entries {

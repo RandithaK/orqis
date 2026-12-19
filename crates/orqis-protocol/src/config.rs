@@ -77,7 +77,10 @@ pub struct ModelSource {
 
 impl ModelSource {
     pub fn url(&self) -> String {
-        format!("https://huggingface.co/{}/resolve/main/{}", self.repo, self.file)
+        format!(
+            "https://huggingface.co/{}/resolve/main/{}",
+            self.repo, self.file
+        )
     }
 }
 

@@ -1,12 +1,12 @@
 use crate::tokenizer::ClipTokenizer;
 use anyhow::{anyhow, Context, Result};
 use half::f16;
+use orqis_protocol::WorkerGenerateOptions;
 use ort::environment::Environment;
 use ort::ep::{self, ExecutionProvider, ExecutionProviderDispatch};
 use ort::logging::LogLevel;
 use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Tensor, TensorElementType, ValueType};
-use orqis_protocol::WorkerGenerateOptions;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use serde_json::Value;
@@ -175,8 +175,7 @@ fn load_session(
     }
 
     if let Some((label, gpu_ep)) = gpu {
-        if let Ok(sess) =
-            commit_session(env, model_path, vec![gpu_ep, ep::CPU::default().build()])
+        if let Ok(sess) = commit_session(env, model_path, vec![gpu_ep, ep::CPU::default().build()])
         {
             return Ok((sess, label));
         }
@@ -340,8 +339,11 @@ impl Pipeline {
         let xl = root.join("text_encoder_2").is_dir();
         let text_prefer_cpu = xl && cpu_text_encoders;
 
-        let (text_encoder, _) =
-            load_session(env, &root.join("text_encoder").join("model.onnx"), text_prefer_cpu)?;
+        let (text_encoder, _) = load_session(
+            env,
+            &root.join("text_encoder").join("model.onnx"),
+            text_prefer_cpu,
+        )?;
         let text_encoder_2 = if xl {
             let (sess, _) = load_session(
                 env,
@@ -683,8 +685,7 @@ impl Pipeline {
             ));
         }
 
-        if let (Some(tids), Some(tid_spec)) =
-            (time_ids, self.unet_inputs.get("time_ids").copied())
+        if let (Some(tids), Some(tid_spec)) = (time_ids, self.unet_inputs.get("time_ids").copied())
         {
             let tid_slice = &tids[row_start * 6..row_end * 6];
             feed.push((
@@ -1009,7 +1010,13 @@ impl Pipeline {
     }
 }
 
-pub fn save_png(pixels: &[u8], width: u32, height: u32, path: &Path, metadata: &Value) -> Result<()> {
+pub fn save_png(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    path: &Path,
+    metadata: &Value,
+) -> Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)

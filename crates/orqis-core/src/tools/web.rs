@@ -70,9 +70,8 @@ pub fn html_to_text(html: &str) -> (Option<String>, String) {
     static RE_TAGS: OnceLock<Regex> = OnceLock::new();
     static RE_HSPACE: OnceLock<Regex> = OnceLock::new();
 
-    let re_title = RE_TITLE.get_or_init(|| {
-        Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("valid title regex")
-    });
+    let re_title = RE_TITLE
+        .get_or_init(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("valid title regex"));
     let re_noise = RE_NOISE.get_or_init(|| {
         Regex::new(r"(?is)<!--.*?-->|<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<noscript\b[^>]*>.*?</noscript>|<svg\b[^>]*>.*?</svg>").expect("valid noise regex")
     });

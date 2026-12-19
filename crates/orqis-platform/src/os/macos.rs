@@ -139,10 +139,7 @@ extern "C" {
         encoding: CFStringEncoding,
     ) -> CFStringRef;
     fn CFStringGetLength(the_string: CFStringRef) -> CFIndex;
-    fn CFStringGetMaximumSizeForEncoding(
-        length: CFIndex,
-        encoding: CFStringEncoding,
-    ) -> CFIndex;
+    fn CFStringGetMaximumSizeForEncoding(length: CFIndex, encoding: CFStringEncoding) -> CFIndex;
     fn CFStringGetCString(
         the_string: CFStringRef,
         buffer: *mut libc::c_char,
@@ -155,11 +152,7 @@ extern "C" {
 
     fn CFDictionaryGetValue(the_dict: CFDictionaryRef, key: *const c_void) -> *const c_void;
 
-    fn CFNumberGetValue(
-        number: CFNumberRef,
-        the_type: CFNumberType,
-        value_ptr: *mut c_void,
-    ) -> u8;
+    fn CFNumberGetValue(number: CFNumberRef, the_type: CFNumberType, value_ptr: *mut c_void) -> u8;
     fn CFBooleanGetValue(boolean: CFBooleanRef) -> u8;
 
     fn CFDataGetLength(the_data: CFDataRef) -> CFIndex;
@@ -242,11 +235,7 @@ extern "C" {
     ) -> AXError;
     fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> AXError;
     fn AXValueGetType(value: AXValueRef) -> AXValueType;
-    fn AXValueGetValue(
-        value: AXValueRef,
-        the_type: AXValueType,
-        value_ptr: *mut c_void,
-    ) -> u8;
+    fn AXValueGetValue(value: AXValueRef, the_type: AXValueType, value_ptr: *mut c_void) -> u8;
 }
 
 extern "C" {
@@ -472,11 +461,7 @@ fn sysctl_string(name: &str) -> Option<String> {
     if rc != 0 {
         return None;
     }
-    let trimmed = buf
-        .split(|&b| b == 0)
-        .next()
-        .unwrap_or(&[])
-        .to_vec();
+    let trimmed = buf.split(|&b| b == 0).next().unwrap_or(&[]).to_vec();
     let s = String::from_utf8_lossy(&trimmed).trim().to_string();
     if s.is_empty() {
         None
@@ -1050,7 +1035,10 @@ impl MacDesktopBackend {
         false
     }
 
-    fn query_cg_windows(option: CGWindowListOption, relative_to: CGWindowID) -> Result<Vec<CgWindowRecord>, PlatformError> {
+    fn query_cg_windows(
+        option: CGWindowListOption,
+        relative_to: CGWindowID,
+    ) -> Result<Vec<CgWindowRecord>, PlatformError> {
         let arr_ptr = unsafe { CGWindowListCopyWindowInfo(option, relative_to) };
         let Some(arr) = (unsafe { CfOwned::from_create(arr_ptr) }) else {
             return Err(PlatformError::Other(
@@ -1114,8 +1102,7 @@ impl MacDesktopBackend {
             .trim()
             .parse()
             .map_err(|_| PlatformError::NotFound(format!("Invalid window_id: {window_id}")))?;
-        let windows =
-            Self::query_cg_windows(K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW, wid)?;
+        let windows = Self::query_cg_windows(K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW, wid)?;
         let record = windows
             .into_iter()
             .find(|w| w.window_id == wid)
@@ -1245,7 +1232,11 @@ impl MacDesktopBackend {
         let Some(attr_cf) = cf_string(attr) else {
             return false;
         };
-        let b = if value { kCFBooleanTrue } else { kCFBooleanFalse };
+        let b = if value {
+            kCFBooleanTrue
+        } else {
+            kCFBooleanFalse
+        };
         AXUIElementSetAttributeValue(elem, attr_cf.as_ptr(), b) == K_AX_ERROR_SUCCESS
     }
 
@@ -1271,14 +1262,18 @@ impl MacDesktopBackend {
         record: &CgWindowRecord,
         unminimize: bool,
     ) -> Result<(AxElementHandle, AxElementHandle, String, [i32; 4]), PlatformError> {
-        let ax_app = unsafe { AxElementHandle::from_create(AXUIElementCreateApplication(record.pid as libc::pid_t)) }
-            .ok_or_else(|| {
-                PlatformError::Other("Failed to create AXUIElement for target process".to_string())
-            })?;
+        let ax_app = unsafe {
+            AxElementHandle::from_create(AXUIElementCreateApplication(record.pid as libc::pid_t))
+        }
+        .ok_or_else(|| {
+            PlatformError::Other("Failed to create AXUIElement for target process".to_string())
+        })?;
 
         let mut windows = unsafe { Self::ax_children(ax_app.as_ptr(), "AXWindows") };
         if windows.is_empty() {
-            if let Ok(Some(focused)) = unsafe { Self::ax_copy_attr(ax_app.as_ptr(), "AXFocusedWindow") } {
+            if let Ok(Some(focused)) =
+                unsafe { Self::ax_copy_attr(ax_app.as_ptr(), "AXFocusedWindow") }
+            {
                 if let Some(h) = unsafe { AxElementHandle::from_borrowed(focused.as_ptr()) } {
                     windows.push(h);
                 }
@@ -1359,7 +1354,10 @@ impl MacDesktopBackend {
         Ok((ax_app, ax_win, ax_title, bounds))
     }
 
-    fn focus_ax_window(ax_app: &AxElementHandle, ax_win: &AxElementHandle) -> Result<(), PlatformError> {
+    fn focus_ax_window(
+        ax_app: &AxElementHandle,
+        ax_win: &AxElementHandle,
+    ) -> Result<(), PlatformError> {
         unsafe {
             Self::ax_set_bool(ax_win.as_ptr(), "AXMain", true);
             Self::ax_perform(ax_win.as_ptr(), "AXRaise");
@@ -1489,10 +1487,15 @@ impl MacDesktopBackend {
 
         let provider = unsafe { CGImageGetDataProvider(img.0) };
         if provider.is_null() {
-            return Err(PlatformError::Other("CGImageGetDataProvider returned null".to_string()));
+            return Err(PlatformError::Other(
+                "CGImageGetDataProvider returned null".to_string(),
+            ));
         }
-        let Some(cf_data) = (unsafe { CfOwned::from_create(CGDataProviderCopyData(provider)) }) else {
-            return Err(PlatformError::Other("CGDataProviderCopyData returned null".to_string()));
+        let Some(cf_data) = (unsafe { CfOwned::from_create(CGDataProviderCopyData(provider)) })
+        else {
+            return Err(PlatformError::Other(
+                "CGDataProviderCopyData returned null".to_string(),
+            ));
         };
         let data_len = unsafe { CFDataGetLength(cf_data.as_ptr()) } as usize;
         let data_ptr = unsafe { CFDataGetBytePtr(cf_data.as_ptr()) };
@@ -1502,7 +1505,9 @@ impl MacDesktopBackend {
             || bytes_per_row < min_row_bytes
             || required_bytes.is_none_or(|req| data_len < req)
         {
-            return Err(PlatformError::Other("Captured image buffer was truncated".to_string()));
+            return Err(PlatformError::Other(
+                "Captured image buffer was truncated".to_string(),
+            ));
         }
         let raw = unsafe { std::slice::from_raw_parts(data_ptr, data_len) };
 
@@ -1559,8 +1564,8 @@ impl MacDesktopBackend {
         }
 
         let (out_rgba, out_w, out_h) = if src_w > MAX_SCREENSHOT_DIM || src_h > MAX_SCREENSHOT_DIM {
-            let scale =
-                (MAX_SCREENSHOT_DIM as f64 / src_w as f64).min(MAX_SCREENSHOT_DIM as f64 / src_h as f64);
+            let scale = (MAX_SCREENSHOT_DIM as f64 / src_w as f64)
+                .min(MAX_SCREENSHOT_DIM as f64 / src_h as f64);
             let dw = ((src_w as f64 * scale).round() as usize).max(1);
             let dh = ((src_h as f64 * scale).round() as usize).max(1);
             (Self::downscale_rgba(&rgba, src_w, src_h, dw, dh), dw, dh)
@@ -1628,7 +1633,9 @@ impl MacDesktopBackend {
                 pt,
                 K_CG_MOUSE_BUTTON_LEFT,
             )) else {
-                return Err(PlatformError::Other("CGEventCreateMouseEvent (move) failed".to_string()));
+                return Err(PlatformError::Other(
+                    "CGEventCreateMouseEvent (move) failed".to_string(),
+                ));
             };
             CGEventPost(K_CG_HID_EVENT_TAP, mv.as_ptr());
 
@@ -1638,7 +1645,9 @@ impl MacDesktopBackend {
                 pt,
                 K_CG_MOUSE_BUTTON_LEFT,
             )) else {
-                return Err(PlatformError::Other("CGEventCreateMouseEvent (down) failed".to_string()));
+                return Err(PlatformError::Other(
+                    "CGEventCreateMouseEvent (down) failed".to_string(),
+                ));
             };
             CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
 
@@ -1648,7 +1657,9 @@ impl MacDesktopBackend {
                 pt,
                 K_CG_MOUSE_BUTTON_LEFT,
             )) else {
-                return Err(PlatformError::Other("CGEventCreateMouseEvent (up) failed".to_string()));
+                return Err(PlatformError::Other(
+                    "CGEventCreateMouseEvent (up) failed".to_string(),
+                ));
             };
             CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
         }
@@ -1657,22 +1668,22 @@ impl MacDesktopBackend {
 
     fn post_keycode(keycode: CGKeyCode, flags: CGEventFlags) -> Result<(), PlatformError> {
         unsafe {
-            let Some(down) = CfOwned::from_create(CGEventCreateKeyboardEvent(
-                std::ptr::null(),
-                keycode,
-                true,
-            )) else {
-                return Err(PlatformError::Other("CGEventCreateKeyboardEvent (down) failed".to_string()));
+            let Some(down) =
+                CfOwned::from_create(CGEventCreateKeyboardEvent(std::ptr::null(), keycode, true))
+            else {
+                return Err(PlatformError::Other(
+                    "CGEventCreateKeyboardEvent (down) failed".to_string(),
+                ));
             };
             CGEventSetFlags(down.as_ptr(), flags);
             CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
 
-            let Some(up) = CfOwned::from_create(CGEventCreateKeyboardEvent(
-                std::ptr::null(),
-                keycode,
-                false,
-            )) else {
-                return Err(PlatformError::Other("CGEventCreateKeyboardEvent (up) failed".to_string()));
+            let Some(up) =
+                CfOwned::from_create(CGEventCreateKeyboardEvent(std::ptr::null(), keycode, false))
+            else {
+                return Err(PlatformError::Other(
+                    "CGEventCreateKeyboardEvent (up) failed".to_string(),
+                ));
             };
             CGEventSetFlags(up.as_ptr(), flags);
             CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
@@ -1713,22 +1724,22 @@ impl MacDesktopBackend {
             let chunk = &utf16[idx..end];
             idx = end;
             unsafe {
-                let Some(down) = CfOwned::from_create(CGEventCreateKeyboardEvent(
-                    std::ptr::null(),
-                    0,
-                    true,
-                )) else {
-                    return Err(PlatformError::Other("CGEventCreateKeyboardEvent (text down) failed".to_string()));
+                let Some(down) =
+                    CfOwned::from_create(CGEventCreateKeyboardEvent(std::ptr::null(), 0, true))
+                else {
+                    return Err(PlatformError::Other(
+                        "CGEventCreateKeyboardEvent (text down) failed".to_string(),
+                    ));
                 };
                 CGEventKeyboardSetUnicodeString(down.as_ptr(), chunk.len(), chunk.as_ptr());
                 CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
 
-                let Some(up) = CfOwned::from_create(CGEventCreateKeyboardEvent(
-                    std::ptr::null(),
-                    0,
-                    false,
-                )) else {
-                    return Err(PlatformError::Other("CGEventCreateKeyboardEvent (text up) failed".to_string()));
+                let Some(up) =
+                    CfOwned::from_create(CGEventCreateKeyboardEvent(std::ptr::null(), 0, false))
+                else {
+                    return Err(PlatformError::Other(
+                        "CGEventCreateKeyboardEvent (text up) failed".to_string(),
+                    ));
                 };
                 CGEventKeyboardSetUnicodeString(up.as_ptr(), chunk.len(), chunk.as_ptr());
                 CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
@@ -1755,7 +1766,9 @@ impl MacDesktopBackend {
                 1,
                 clamped,
             )) else {
-                return Err(PlatformError::Other("CGEventCreateScrollWheelEvent failed".to_string()));
+                return Err(PlatformError::Other(
+                    "CGEventCreateScrollWheelEvent failed".to_string(),
+                ));
             };
             CGEventPost(K_CG_HID_EVENT_TAP, ev.as_ptr());
         }
@@ -1852,9 +1865,9 @@ impl MacDesktopBackend {
 
     fn valid_app_input(app: &str) -> bool {
         !app.is_empty()
-            && app.chars().all(|c| {
-                c.is_alphanumeric() || matches!(c, ' ' | '_' | '.' | '-' | '/' | '+')
-            })
+            && app
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '.' | '-' | '/' | '+'))
     }
 }
 
@@ -1915,7 +1928,10 @@ impl DesktopBackend for MacDesktopBackend {
         }
 
         if bundle_path.is_none() {
-            let alias_lower = alias.strip_suffix(".app").unwrap_or(alias).to_ascii_lowercase();
+            let alias_lower = alias
+                .strip_suffix(".app")
+                .unwrap_or(alias)
+                .to_ascii_lowercase();
             let apps = self.list_apps()?;
             if let Some(found) = apps
                 .into_iter()
@@ -2097,8 +2113,7 @@ impl DesktopBackend for MacDesktopBackend {
             }
         }
 
-        let (image_png_base64, width, height) =
-            Self::capture_window_png_base64(record.window_id)?;
+        let (image_png_base64, width, height) = Self::capture_window_png_base64(record.window_id)?;
         let snapshot_id = Self::next_snapshot_id();
 
         let new_snap = DesktopSnapshot {
@@ -2146,7 +2161,13 @@ impl DesktopBackend for MacDesktopBackend {
                 "Window observation is stale; inspect the window again".to_string(),
             ));
         };
-        Self::validate_snapshot_fresh(snap, snapshot_id, record.window_id, &live_title, live_bounds)?;
+        Self::validate_snapshot_fresh(
+            snap,
+            snapshot_id,
+            record.window_id,
+            &live_title,
+            live_bounds,
+        )?;
 
         let stored = snap
             .controls
@@ -2182,7 +2203,11 @@ impl DesktopBackend for MacDesktopBackend {
         })
     }
 
-    fn perform_action(&self, window_id: &str, action: DesktopAction) -> Result<String, PlatformError> {
+    fn perform_action(
+        &self,
+        window_id: &str,
+        action: DesktopAction,
+    ) -> Result<String, PlatformError> {
         Self::require_accessibility()?;
         let record = self.find_cg_window(window_id)?;
         let (ax_app, ax_win, live_title, live_bounds) = self.resolve_ax_window(&record, false)?;
@@ -2221,11 +2246,7 @@ impl DesktopBackend for MacDesktopBackend {
                             "Unknown control; inspect the window again".to_string(),
                         )
                     })?;
-                    Some((
-                        stored.element.clone(),
-                        stored.role.clone(),
-                        stored.bounds,
-                    ))
+                    Some((stored.element.clone(), stored.role.clone(), stored.bounds))
                 }
                 _ => None,
             };
@@ -2263,17 +2284,15 @@ impl DesktopBackend for MacDesktopBackend {
                 let mut settable: u8 = 0;
                 let can_set_value = if let Some(attr) = cf_string("AXValue") {
                     unsafe {
-                        AXUIElementIsAttributeSettable(
-                            elem.as_ptr(),
-                            attr.as_ptr(),
-                            &mut settable,
-                        ) == K_AX_ERROR_SUCCESS
+                        AXUIElementIsAttributeSettable(elem.as_ptr(), attr.as_ptr(), &mut settable)
+                            == K_AX_ERROR_SUCCESS
                             && settable != 0
                     }
                 } else {
                     false
                 };
-                if !matches!(role.as_str(), "textbox" | "searchbox" | "combobox") && !can_set_value {
+                if !matches!(role.as_str(), "textbox" | "searchbox" | "combobox") && !can_set_value
+                {
                     return Err(PlatformError::Other(
                         "This control is not an editable field; use a grounded visual action"
                             .to_string(),
@@ -2283,7 +2302,8 @@ impl DesktopBackend for MacDesktopBackend {
                 unsafe {
                     Self::ax_set_bool(elem.as_ptr(), "AXFocused", true);
                 }
-                if !(can_set_value && unsafe { Self::ax_set_string(elem.as_ptr(), "AXValue", &text) })
+                if !(can_set_value
+                    && unsafe { Self::ax_set_string(elem.as_ptr(), "AXValue", &text) })
                 {
                     let b =
                         unsafe { Self::ax_attr_bounds(elem.as_ptr()) }.unwrap_or(fallback_bounds);
@@ -2300,7 +2320,13 @@ impl DesktopBackend for MacDesktopBackend {
                 }
             }
             DesktopAction::ClickCoordinate { x, y, .. } => {
-                if x < 0 || y < 0 || (x as u32) >= snap_w || (y as u32) >= snap_h || snap_w == 0 || snap_h == 0 {
+                if x < 0
+                    || y < 0
+                    || (x as u32) >= snap_w
+                    || (y as u32) >= snap_h
+                    || snap_w == 0
+                    || snap_h == 0
+                {
                     return Err(PlatformError::Other(
                         "Coordinates are outside the screenshot".to_string(),
                     ));
@@ -2311,9 +2337,11 @@ impl DesktopBackend for MacDesktopBackend {
                     ));
                 }
                 let px = f64::from(snap_bounds[0])
-                    + (f64::from(x) * f64::from(snap_bounds[2] - snap_bounds[0]) / f64::from(snap_w));
+                    + (f64::from(x) * f64::from(snap_bounds[2] - snap_bounds[0])
+                        / f64::from(snap_w));
                 let py = f64::from(snap_bounds[1])
-                    + (f64::from(y) * f64::from(snap_bounds[3] - snap_bounds[1]) / f64::from(snap_h));
+                    + (f64::from(y) * f64::from(snap_bounds[3] - snap_bounds[1])
+                        / f64::from(snap_h));
                 Self::check_not_occluded(record.window_id, px, py)?;
                 Self::post_mouse_click(px, py)?;
             }
@@ -2380,8 +2408,14 @@ mod tests {
         assert!(MacDesktopBackend::is_protected_name("SecurityAgent"));
         assert!(!MacDesktopBackend::is_protected_name("TextEdit"));
 
-        assert!(MacDesktopBackend::is_rejected_browser("Google Chrome", None));
-        assert!(MacDesktopBackend::is_rejected_browser("Microsoft Edge", None));
+        assert!(MacDesktopBackend::is_rejected_browser(
+            "Google Chrome",
+            None
+        ));
+        assert!(MacDesktopBackend::is_rejected_browser(
+            "Microsoft Edge",
+            None
+        ));
         assert!(MacDesktopBackend::is_rejected_browser(
             "Helper",
             Some("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -2394,10 +2428,22 @@ mod tests {
 
     #[test]
     fn role_normalization_and_vram_parsing() {
-        assert_eq!(MacDesktopBackend::normalize_role("AXTextField", "AXSearchField"), "searchbox");
-        assert_eq!(MacDesktopBackend::normalize_role("AXButton", "AXTabButton"), "tab");
-        assert_eq!(MacDesktopBackend::normalize_role("AXSecureTextField", ""), "password");
-        assert_eq!(MacDesktopBackend::normalize_role("AXTextArea", ""), "textbox");
+        assert_eq!(
+            MacDesktopBackend::normalize_role("AXTextField", "AXSearchField"),
+            "searchbox"
+        );
+        assert_eq!(
+            MacDesktopBackend::normalize_role("AXButton", "AXTabButton"),
+            "tab"
+        );
+        assert_eq!(
+            MacDesktopBackend::normalize_role("AXSecureTextField", ""),
+            "password"
+        );
+        assert_eq!(
+            MacDesktopBackend::normalize_role("AXTextArea", ""),
+            "textbox"
+        );
         assert_eq!(MacGpuBackend::parse_vram_str("16 GB"), Some(16.0));
         assert_eq!(MacGpuBackend::parse_vram_str("1536 MB"), Some(1.5));
     }
@@ -2467,7 +2513,9 @@ mod tests {
     #[test]
     fn app_input_validation_and_downscale() {
         assert!(MacDesktopBackend::valid_app_input("TextEdit"));
-        assert!(MacDesktopBackend::valid_app_input("/Applications/Visual Studio Code.app"));
+        assert!(MacDesktopBackend::valid_app_input(
+            "/Applications/Visual Studio Code.app"
+        ));
         assert!(!MacDesktopBackend::valid_app_input(""));
         assert!(!MacDesktopBackend::valid_app_input("TextEdit; rm -rf /"));
 

@@ -27,8 +27,8 @@ impl From<CoreError> for AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let status = StatusCode::from_u16(self.0.status_code())
-            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        let status =
+            StatusCode::from_u16(self.0.status_code()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let body = ApiErrorBody::from(&self.0);
         (status, Json(body)).into_response()
     }
@@ -47,9 +47,11 @@ where
     type Rejection = AppError;
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let bytes = Bytes::from_request(req, state)
-            .await
-            .map_err(|e| AppError(DomainError::validation(format!("Invalid request body: {e}"))))?;
+        let bytes = Bytes::from_request(req, state).await.map_err(|e| {
+            AppError(DomainError::validation(format!(
+                "Invalid request body: {e}"
+            )))
+        })?;
         let value: T = serde_json::from_slice(&bytes)
             .map_err(|e| AppError(DomainError::validation(format!("Invalid JSON: {e}"))))?;
         Ok(Self(value))

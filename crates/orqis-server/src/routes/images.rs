@@ -5,9 +5,8 @@ use axum::Json;
 use orqis_core::engine::Engine;
 use orqis_core::images::{slugify, unique_path, ChatImageRequest, ImageRequest};
 use orqis_protocol::{
-    CancelImageDownloadResponse, CancelImageResponse, ChatStartResponse, DomainError,
-    GalleryQuery, GalleryResponse, ImageChatBody, ImageGenerateBody, ImageGenerateResponse,
-    ImagesStatusView,
+    CancelImageDownloadResponse, CancelImageResponse, ChatStartResponse, DomainError, GalleryQuery,
+    GalleryResponse, ImageChatBody, ImageGenerateBody, ImageGenerateResponse, ImagesStatusView,
 };
 use serde_json::json;
 use std::path::{Path as StdPath, PathBuf};
@@ -41,9 +40,7 @@ pub async fn get_images(State(eng): State<Arc<Engine>>) -> Json<ImagesStatusView
     Json(eng.images.view())
 }
 
-pub async fn setup_images(
-    State(eng): State<Arc<Engine>>,
-) -> (StatusCode, Json<ImagesStatusView>) {
+pub async fn setup_images(State(eng): State<Arc<Engine>>) -> (StatusCode, Json<ImagesStatusView>) {
     eng.images.start_setup();
     (StatusCode::ACCEPTED, Json(eng.images.view()))
 }
@@ -134,7 +131,10 @@ pub async fn generate_image(
     let svc_bg = eng.images.clone();
     let outputs_bg = outputs;
     tokio::spawn(async move {
-        if let Err(e) = svc_bg.generate(req, outputs_bg.clone(), "page", Some(extra)).await {
+        if let Err(e) = svc_bg
+            .generate(req, outputs_bg.clone(), "page", Some(extra))
+            .await
+        {
             info!("Image generation stopped: {}", e);
         }
         for p in outputs_bg {

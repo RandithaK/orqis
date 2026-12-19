@@ -17,9 +17,7 @@ pub fn run_order(
     let mut pending: Vec<WorkflowStep> = workflow
         .steps
         .iter()
-        .filter(|s| {
-            s.status == StepStatus::Pending && first.is_none_or(|f| f.id != s.id)
-        })
+        .filter(|s| s.status == StepStatus::Pending && first.is_none_or(|f| f.id != s.id))
         .cloned()
         .collect();
 
@@ -71,7 +69,9 @@ pub fn next_step(
     model_of: Option<&dyn Fn(&WorkflowStep) -> String>,
     current: Option<&str>,
 ) -> Option<WorkflowStep> {
-    run_order(workflow, model_of, current, None).into_iter().next()
+    run_order(workflow, model_of, current, None)
+        .into_iter()
+        .next()
 }
 
 pub fn blocked(workflow: &Workflow) -> bool {

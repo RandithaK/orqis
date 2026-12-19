@@ -202,7 +202,9 @@ pub fn validate_models_config(cfg: &ModelsConfig) -> Result<(), CoreError> {
     }
     for m in &cfg.models {
         if m.id.trim().is_empty() {
-            return Err(CoreError::Validation("model.id must not be empty".to_string()));
+            return Err(CoreError::Validation(
+                "model.id must not be empty".to_string(),
+            ));
         }
         if m.name.trim().is_empty() {
             return Err(CoreError::Validation(format!(

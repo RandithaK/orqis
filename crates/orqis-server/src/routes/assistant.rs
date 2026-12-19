@@ -57,9 +57,7 @@ pub async fn interrupt(State(eng): State<Arc<Engine>>) -> Json<AssistantInterrup
     Json(AssistantInterruptResponse { interrupted: true })
 }
 
-pub async fn listen(
-    State(eng): State<Arc<Engine>>,
-) -> AppResult<Json<AssistantListenResponse>> {
+pub async fn listen(State(eng): State<Arc<Engine>>) -> AppResult<Json<AssistantListenResponse>> {
     eng.assistant.listen_now().await?;
     Ok(Json(AssistantListenResponse { listening: true }))
 }

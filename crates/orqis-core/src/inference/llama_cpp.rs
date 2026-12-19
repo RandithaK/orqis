@@ -326,7 +326,8 @@ impl LlamaCppProvider {
                 let wire_calls: Vec<Value> = calls
                     .iter()
                     .map(|c| {
-                        let args_str = serde_json::to_string(&c.arguments).unwrap_or_else(|_| "{}".to_string());
+                        let args_str = serde_json::to_string(&c.arguments)
+                            .unwrap_or_else(|_| "{}".to_string());
                         json!({
                             "id": c.id,
                             "type": "function",
@@ -392,7 +393,13 @@ impl LlamaCppProvider {
         .await;
     }
 
-    async fn wait_healthy(&self, model_id: &str, url: &str, log_path: &Path, timeout_s: f64) -> Result<(), CoreError> {
+    async fn wait_healthy(
+        &self,
+        model_id: &str,
+        url: &str,
+        log_path: &Path,
+        timeout_s: f64,
+    ) -> Result<(), CoreError> {
         let deadline = Instant::now() + Duration::from_secs_f64(timeout_s.max(1.0));
         let health_url = format!("{url}/health");
         while Instant::now() < deadline {
@@ -403,14 +410,19 @@ impl LlamaCppProvider {
                     .map_err(|_| CoreError::Provider("Server lock poisoned".to_string()))?;
                 if let Some(srv) = guard.get_mut(model_id) {
                     if let Ok(Some(status)) = srv.child.try_wait() {
-                        let code = status.code().map(|c| c.to_string()).unwrap_or_else(|| "signal".to_string());
+                        let code = status
+                            .code()
+                            .map(|c| c.to_string())
+                            .unwrap_or_else(|| "signal".to_string());
                         return Err(CoreError::Provider(format!(
                             "llama-server exited with code {code}.\n{}",
                             tail_file(log_path, 12)
                         )));
                     }
                 } else {
-                    return Err(CoreError::Provider("llama-server stopped during startup".to_string()));
+                    return Err(CoreError::Provider(
+                        "llama-server stopped during startup".to_string(),
+                    ));
                 }
             }
 
@@ -491,7 +503,9 @@ impl InferenceProvider for LlamaCppProvider {
         let rt = self.current_runtime();
         let port = self.pick_port(&rt);
         let _ = std::fs::create_dir_all(&self.logs_dir);
-        let log_path = self.logs_dir.join(format!("llama-server-{}.log", model.id()));
+        let log_path = self
+            .logs_dir
+            .join(format!("llama-server-{}.log", model.id()));
         let args = self.build_args(model, opts, port);
         tracing::info!("Starting {}", args.join(" "));
 
@@ -506,9 +520,9 @@ impl InferenceProvider for LlamaCppProvider {
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
 
-        let child = cmd.spawn().map_err(|e| {
-            CoreError::Provider(format!("Failed to start llama-server ({e})."))
-        })?;
+        let child = cmd
+            .spawn()
+            .map_err(|e| CoreError::Provider(format!("Failed to start llama-server ({e}).")))?;
         let pid = child.id();
         if let Err(e) = self.job.assign(pid) {
             tracing::warn!("ChildGuard assign failed for llama-server pid {pid}: {e}");
@@ -717,10 +731,7 @@ impl InferenceProvider for LlamaCppProvider {
                             let delta = choice.get("delta").unwrap_or(&Value::Null);
                             if let Some(tcs) = delta.get("tool_calls").and_then(Value::as_array) {
                                 for tc in tcs {
-                                    let idx = tc
-                                        .get("index")
-                                        .and_then(Value::as_u64)
-                                        .unwrap_or(0)
+                                    let idx = tc.get("index").and_then(Value::as_u64).unwrap_or(0)
                                         as usize;
                                     let slot = partial_calls.entry(idx).or_default();
                                     if let Some(id) = tc.get("id").and_then(Value::as_str) {
@@ -729,7 +740,8 @@ impl InferenceProvider for LlamaCppProvider {
                                         }
                                     }
                                     if let Some(fn_obj) = tc.get("function") {
-                                        if let Some(n) = fn_obj.get("name").and_then(Value::as_str) {
+                                        if let Some(n) = fn_obj.get("name").and_then(Value::as_str)
+                                        {
                                             slot.name.push_str(n);
                                         }
                                         if let Some(a) =

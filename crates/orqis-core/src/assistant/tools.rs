@@ -5,11 +5,11 @@ use crate::traits::{CoreError, ToolExecutionOutput, ToolExecutor};
 use async_trait::async_trait;
 #[cfg(feature = "test-fakes")]
 use base64::Engine as _;
-use orqis_platform::{DesktopAction, DesktopBackend};
 #[cfg(feature = "test-fakes")]
 use orqis_platform::{
     ControlInfo, DesktopInspectResult, InstalledApp, PlatformError, ValidatedControl, WindowSummary,
 };
+use orqis_platform::{DesktopAction, DesktopBackend};
 use orqis_protocol::Permission;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -153,11 +153,7 @@ pub fn validate_args(spec: &AssistantToolSpec, args: &Value) -> Result<(), CoreE
         .parameters
         .get("required")
         .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str())
-                .collect::<Vec<_>>()
-        })
+        .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
         .unwrap_or_default();
 
     for key in map.keys() {
@@ -182,10 +178,7 @@ pub fn validate_args(spec: &AssistantToolSpec, args: &Value) -> Result<(), CoreE
             let Some(s) = value.as_str() else {
                 return Err(CoreError::BadRequest(format!("Invalid {key}")));
             };
-            let max_len = p
-                .get("maxLength")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(4000) as usize;
+            let max_len = p.get("maxLength").and_then(|v| v.as_u64()).unwrap_or(4000) as usize;
             if s.chars().count() > max_len {
                 return Err(CoreError::BadRequest(format!("Invalid {key}")));
             }
@@ -307,10 +300,7 @@ pub fn needs_approval(
     if re_sensitive.is_match(label) || is_submit {
         return Ok(true);
     }
-    if matches!(
-        role.as_str(),
-        "link" | "tab" | "tabitem" | "treeitem"
-    ) {
+    if matches!(role.as_str(), "link" | "tab" | "tabitem" | "treeitem") {
         return Ok(false);
     }
     Ok(!re_nav.is_match(label.trim()))
@@ -414,7 +404,11 @@ impl AssistantTools {
         }
     }
 
-    async fn dispatch_desktop(&self, op: &str, args: &Value) -> Result<(Value, Vec<String>), CoreError> {
+    async fn dispatch_desktop(
+        &self,
+        op: &str,
+        args: &Value,
+    ) -> Result<(Value, Vec<String>), CoreError> {
         let parent_pid = std::env::var("ORQIS_PARENT_PID")
             .ok()
             .and_then(|s| s.parse::<u32>().ok())
@@ -599,9 +593,11 @@ impl ToolExecutor for AssistantTools {
         }
 
         let started_at = now_epoch();
-        let group = spec
-            .map(|s| s.group)
-            .unwrap_or(if name == "run_python" { "python" } else { "shell" });
+        let group = spec.map(|s| s.group).unwrap_or(if name == "run_python" {
+            "python"
+        } else {
+            "shell"
+        });
         let mut approval = "auto".to_string();
 
         let record_err = |status: &str, err: String, approval_str: Option<String>| {
@@ -641,7 +637,11 @@ impl ToolExecutor for AssistantTools {
                 .get("snapshot_id")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let target_key = if group == "browser" { "tab_id" } else { "window_id" };
+            let target_key = if group == "browser" {
+                "tab_id"
+            } else {
+                "window_id"
+            };
             let target_val = args.get(target_key);
             let snap_matches = self
                 .snapshots
@@ -778,7 +778,11 @@ impl ToolExecutor for AssistantTools {
             Ok((output, images)) => {
                 if operation == "inspect" {
                     if let Some(sid) = output.get("snapshot_id").and_then(|v| v.as_str()) {
-                        let target_key = if group == "browser" { "tab_id" } else { "window_id" };
+                        let target_key = if group == "browser" {
+                            "tab_id"
+                        } else {
+                            "window_id"
+                        };
                         let target_val = args.get(target_key).cloned().unwrap_or(Value::Null);
                         if let Ok(mut snaps) = self.snapshots.lock() {
                             snaps.clear();

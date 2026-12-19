@@ -132,10 +132,7 @@ pub fn unique_path(p: &Path) -> Result<PathBuf, CoreError> {
     if !p.exists() {
         return Ok(p.to_path_buf());
     }
-    let stem = p
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("image");
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("image");
     let ext = p.extension().and_then(|s| s.to_str());
     for n in 2..10_000 {
         let name = match ext {
@@ -149,9 +146,7 @@ pub fn unique_path(p: &Path) -> Result<PathBuf, CoreError> {
     }
     Err(CoreError::Image(format!(
         "No free file name near {}",
-        p.file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("image")
+        p.file_name().and_then(|s| s.to_str()).unwrap_or("image")
     )))
 }
 
@@ -227,7 +222,13 @@ pub fn resolve_worker_binary() -> Option<PathBuf> {
     None
 }
 
-fn write_png_atomic(path: &Path, width: u32, height: u32, rgb: &[u8], metadata: &Value) -> Result<(), CoreError> {
+fn write_png_atomic(
+    path: &Path,
+    width: u32,
+    height: u32,
+    rgb: &[u8],
+    metadata: &Value,
+) -> Result<(), CoreError> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
@@ -437,12 +438,7 @@ impl ImageService {
     }
 
     pub fn ready(&self) -> bool {
-        self.runtime_ready()
-            && self
-                .config
-                .models
-                .iter()
-                .any(|m| self.installed(&m.id))
+        self.runtime_ready() && self.config.models.iter().any(|m| self.installed(&m.id))
     }
 
     pub fn default_model(&self) -> Option<String> {
@@ -454,27 +450,15 @@ impl ImageService {
     }
 
     pub fn active(&self) -> Option<Value> {
-        self.inner
-            .active
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
+        self.inner.active.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn resident(&self) -> Option<String> {
-        self.inner
-            .resident
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
+        self.inner.resident.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn last_device(&self) -> Option<String> {
-        self.inner
-            .last_device
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
+        self.inner.last_device.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn view(&self) -> ImagesStatusView {
@@ -741,7 +725,10 @@ impl ImageService {
             .build()?;
 
         let base = hf_base.trim_end_matches('/');
-        let tree_url = format!("{base}/api/models/{}/tree/{}?recursive=true", spec.repo, spec.revision);
+        let tree_url = format!(
+            "{base}/api/models/{}/tree/{}?recursive=true",
+            spec.repo, spec.revision
+        );
         let resp = client.get(&tree_url).send().await?;
         if !resp.status().is_success() {
             return Err(CoreError::Image(format!(
@@ -760,9 +747,10 @@ impl ImageService {
                 continue;
             };
             if !spec.include.is_empty()
-                && !spec.include.iter().any(|inc| {
-                    path == inc || (inc.ends_with('/') && path.starts_with(inc))
-                })
+                && !spec
+                    .include
+                    .iter()
+                    .any(|inc| path == inc || (inc.ends_with('/') && path.starts_with(inc)))
             {
                 continue;
             }
@@ -893,8 +881,10 @@ impl ImageService {
             }
         };
         if let Some(v) = view {
-            self.bus
-                .publish("images.download", serde_json::to_value(&v).unwrap_or_default());
+            self.bus.publish(
+                "images.download",
+                serde_json::to_value(&v).unwrap_or_default(),
+            );
         }
     }
 
@@ -928,7 +918,11 @@ impl ImageService {
                 _ => {
                     let old = guard.take().unwrap();
                     old.kill_and_cleanup().await;
-                    *self.inner.resident.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    *self
+                        .inner
+                        .resident
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = None;
                 }
             }
         }
@@ -966,9 +960,9 @@ impl ImageService {
             command.creation_flags(CREATE_NO_WINDOW);
         }
 
-        let mut child = command.spawn().map_err(|e| {
-            CoreError::Image(format!("Failed to start orqis-image-worker: {e}"))
-        })?;
+        let mut child = command
+            .spawn()
+            .map_err(|e| CoreError::Image(format!("Failed to start orqis-image-worker: {e}")))?;
         let child_guard = orqis_platform::create_child_guard(false);
         if let Some(pid) = child.id() {
             let _ = child_guard.assign(pid);
@@ -983,7 +977,11 @@ impl ImageService {
             .take()
             .ok_or_else(|| CoreError::Image("Worker stdout unavailable".to_string()))?;
 
-        *self.inner.resident.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self
+            .inner
+            .resident
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
 
         let pending: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<WorkerEvent>>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -1062,7 +1060,11 @@ impl ImageService {
         if let Some(p) = proc {
             p.kill_and_cleanup().await;
         }
-        *self.inner.resident.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self
+            .inner
+            .resident
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     async fn send_command<F>(
@@ -1091,9 +1093,9 @@ impl ImageService {
         let (tx, mut rx) = mpsc::unbounded_channel();
         {
             let mut guard = self.inner.worker.lock().await;
-            let proc = guard.as_mut().ok_or_else(|| {
-                CoreError::Image("The image worker isn't running".to_string())
-            })?;
+            let proc = guard
+                .as_mut()
+                .ok_or_else(|| CoreError::Image("The image worker isn't running".to_string()))?;
             proc.pending
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -1300,10 +1302,18 @@ impl ImageService {
         if worker_alive {
             let id = new_hex_id(12);
             let _ = self
-                .send_command(WorkerCommand::Release { id }, |_| {}, Duration::from_secs(60))
+                .send_command(
+                    WorkerCommand::Release { id },
+                    |_| {},
+                    Duration::from_secs(60),
+                )
                 .await;
         }
-        *self.inner.resident.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self
+            .inner
+            .resident
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
         self.bus.publish("images.changed", json!({}));
     }
 
@@ -1370,7 +1380,8 @@ impl ImageService {
             .or_else(|| self.default_model())
             .ok_or_else(|| {
                 CoreError::Image(
-                    "No image model is downloaded yet. Download one on the Images page.".to_string(),
+                    "No image model is downloaded yet. Download one on the Images page."
+                        .to_string(),
                 )
             })?;
         let spec = self.spec(&model_id)?;
@@ -1420,9 +1431,10 @@ impl ImageService {
                 "A chat reply, agent task or assistant turn is using the GPU. Wait for it to finish or stop it first.".to_string(),
             ));
         }
-        let _job_guard = self.inner.jobs_lock.try_lock().map_err(|_| {
-            CoreError::ImageBusy("Another image is being generated".to_string())
-        })?;
+        let _job_guard =
+            self.inner.jobs_lock.try_lock().map_err(|_| {
+                CoreError::ImageBusy("Another image is being generated".to_string())
+            })?;
 
         let (spec, params) = self.resolve_request(&req)?;
         let job_id = new_hex_id(12);
@@ -1552,8 +1564,11 @@ impl ImageService {
                     device,
                     ..
                 }) => {
-                    *self.inner.resident.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Some(spec.id.clone());
+                    *self
+                        .inner
+                        .resident
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = Some(spec.id.clone());
                     *self
                         .inner
                         .last_device
@@ -1702,12 +1717,21 @@ impl ImageService {
         };
 
         tokio::fs::create_dir_all(&out_dir).await?;
-        let target = out_dir.join(format!("{}-{}.png", slugify(&params.prompt, 40), params.seed));
+        let target = out_dir.join(format!(
+            "{}-{}.png",
+            slugify(&params.prompt, 40),
+            params.seed
+        ));
         let path = unique_path(&target)?;
         // Reserve the unique path; worker overwrites atomically.
         tokio::fs::write(&path, b"").await?;
 
-        let user = store.add_message(&conv.id, "user", &req_body.text, NewMessageFields::default())?;
+        let user = store.add_message(
+            &conv.id,
+            "user",
+            &req_body.text,
+            NewMessageFields::default(),
+        )?;
         let reason = format!("Image · {}", spec.name);
         let reply = store.add_message(
             &conv.id,
@@ -1736,8 +1760,10 @@ impl ImageService {
             project_id: conv.project.clone(),
             image: Some(true),
         };
-        self.bus
-            .publish("chat.started", serde_json::to_value(&info).unwrap_or_default());
+        self.bus.publish(
+            "chat.started",
+            serde_json::to_value(&info).unwrap_or_default(),
+        );
 
         let suffix = &reply.id[reply.id.len().saturating_sub(8)..];
         let prompt_preview: String = params.prompt.chars().take(80).collect();
@@ -1802,7 +1828,8 @@ impl ImageService {
                         call.files = Some(vec![fname.clone()]);
                         call.files_abs = Some(vec![path.to_string_lossy().into_owned()]);
                         call.duration_ms = Some((secs * 1000.0) as u64);
-                        call.preview = Some(format!("{}×{}, seed {}", img.width, img.height, img.seed));
+                        call.preview =
+                            Some(format!("{}×{}, seed {}", img.width, img.height, img.seed));
                         let step_word = if img.steps == 1 { "step" } else { "steps" };
                         content = format!(
                             "Created with {} · {}×{} · {} {} · seed {} · saved as `{}`",
@@ -1890,7 +1917,11 @@ impl ImageService {
         let Ok(raw) = std::fs::read_to_string(&gp) else {
             return Vec::new();
         };
-        let within = folder.and_then(|f| std::fs::canonicalize(f).ok().or_else(|| Some(f.to_path_buf())));
+        let within = folder.and_then(|f| {
+            std::fs::canonicalize(f)
+                .ok()
+                .or_else(|| Some(f.to_path_buf()))
+        });
         let capped = limit.clamp(1, 500);
         let mut out = Vec::new();
         for line in raw.lines().rev() {

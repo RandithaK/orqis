@@ -221,8 +221,8 @@ impl BrowserBridge {
                 if constant_time_eq_str(supplied_code, &pairing.code) {
                     let mut random_bytes = [0u8; 32];
                     rand::thread_rng().fill(&mut random_bytes);
-                    let token = base64::engine::general_purpose::URL_SAFE_NO_PAD
-                        .encode(random_bytes);
+                    let token =
+                        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random_bytes);
                     let digest = sha256_hex(&token);
                     let name: String = hello
                         .name
@@ -325,13 +325,7 @@ impl BrowserBridge {
     }
 
     pub async fn call(&self, op: &str, args: Value) -> Result<Value, CoreError> {
-        if let Some(override_fn) = self
-            .inner
-            .rpc_override
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
-        {
+        if let Some(override_fn) = self.inner.rpc_override.lock().ok().and_then(|g| g.clone()) {
             return override_fn(op.to_string(), args).await;
         }
 

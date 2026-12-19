@@ -38,10 +38,7 @@ impl ProfileStore {
     }
 
     pub fn all(&self) -> ProfilesFile {
-        self.data
-            .read()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.data.read().map(|g| g.clone()).unwrap_or_default()
     }
 
     pub fn put(&self, model_id: impl Into<String>, profile: ModelProfile) -> Result<(), CoreError> {

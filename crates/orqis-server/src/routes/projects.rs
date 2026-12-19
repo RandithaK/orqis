@@ -52,7 +52,9 @@ fn connect_folder(eng: &Engine, raw: &str, mode: FolderMode) -> Result<String, A
     Ok(resolved_str)
 }
 
-pub async fn list_projects(State(eng): State<Arc<Engine>>) -> AppResult<Json<ProjectsListResponse>> {
+pub async fn list_projects(
+    State(eng): State<Arc<Engine>>,
+) -> AppResult<Json<ProjectsListResponse>> {
     let roots = connected_roots(&eng);
     let projects = eng
         .history

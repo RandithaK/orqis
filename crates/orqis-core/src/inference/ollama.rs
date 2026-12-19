@@ -238,7 +238,10 @@ impl OllamaProvider {
         cmd.arg("serve")
             .env("OLLAMA_HOST", format!("{}:{}", rt.host, rt.ollama_port))
             .env("OLLAMA_MODELS", &self.store)
-            .env("OLLAMA_FLASH_ATTENTION", if rt.flash_attn { "1" } else { "0" })
+            .env(
+                "OLLAMA_FLASH_ATTENTION",
+                if rt.flash_attn { "1" } else { "0" },
+            )
             .env("OLLAMA_KV_CACHE_TYPE", kv_type)
             .env("OLLAMA_MAX_LOADED_MODELS", "4")
             .env("OLLAMA_NUM_PARALLEL", "1")
@@ -710,9 +713,10 @@ impl InferenceProvider for OllamaProvider {
             ));
         }
 
-        let ollama_tag = model.spec.ollama_tag.clone().ok_or_else(|| {
-            CoreError::Provider("Model has no ollama_tag configured".to_string())
-        })?;
+        let ollama_tag =
+            model.spec.ollama_tag.clone().ok_or_else(|| {
+                CoreError::Provider("Model has no ollama_tag configured".to_string())
+            })?;
 
         let resp = self
             .http
@@ -733,8 +737,8 @@ impl InferenceProvider for OllamaProvider {
         let mut buf = Vec::<u8>::new();
         let mut stream = resp.bytes_stream();
         while let Some(item) = stream.next().await {
-            let bytes = item
-                .map_err(|e| CoreError::Provider(format!("Ollama pull stream failed: {e}")))?;
+            let bytes =
+                item.map_err(|e| CoreError::Provider(format!("Ollama pull stream failed: {e}")))?;
             buf.extend_from_slice(&bytes);
             while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
                 let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
@@ -743,9 +747,8 @@ impl InferenceProvider for OllamaProvider {
                 if trimmed.is_empty() {
                     continue;
                 }
-                let item_val: Value = serde_json::from_str(trimmed).map_err(|e| {
-                    CoreError::Provider(format!("Invalid Ollama pull NDJSON: {e}"))
-                })?;
+                let item_val: Value = serde_json::from_str(trimmed)
+                    .map_err(|e| CoreError::Provider(format!("Invalid Ollama pull NDJSON: {e}")))?;
                 if let Some(err) = item_val.get("error").and_then(Value::as_str) {
                     return Err(CoreError::Provider(err.to_string()));
                 }
@@ -827,7 +830,9 @@ impl InferenceProvider for OllamaProvider {
                 })
             })
             .cloned()
-            .ok_or_else(|| CoreError::Provider("Pulled model missing from /api/tags".to_string()))?;
+            .ok_or_else(|| {
+                CoreError::Provider("Pulled model missing from /api/tags".to_string())
+            })?;
 
         let info = detail.get("model_info").unwrap_or(&Value::Null);
         let arch = info

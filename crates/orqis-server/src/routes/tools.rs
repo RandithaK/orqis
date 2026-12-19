@@ -102,7 +102,9 @@ pub async fn get_tool_file(
     ApiQuery(q): ApiQuery<ToolFileQuery>,
 ) -> AppResult<impl IntoResponse> {
     let (path, media_type) = eng.tools.resolve_file_in_roots(&q.path)?;
-    let bytes = tokio::fs::read(&path).await.map_err(orqis_core::CoreError::Io)?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(orqis_core::CoreError::Io)?;
     Ok((
         StatusCode::OK,
         [

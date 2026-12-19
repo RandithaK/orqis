@@ -511,10 +511,7 @@ impl Orchestrator {
                 .and_then(|l| l.gen_tps)
                 .or_else(|| prof.as_ref().and_then(|p| p.tok_s))
                 .unwrap_or_else(|| (500.0 / capability.max(0.5)).max(5.0));
-            let prof_prompt = prof
-                .as_ref()
-                .and_then(|p| p.prompt_tok_s)
-                .unwrap_or(0.0);
+            let prof_prompt = prof.as_ref().and_then(|p| p.prompt_tok_s).unwrap_or(0.0);
             let prefill = learned
                 .and_then(|l| l.prefill_tps)
                 .unwrap_or_else(|| prof_prompt.max(40.0 * gen));
@@ -887,17 +884,17 @@ impl Orchestrator {
     }
 
     async fn await_preload(&self, wf: &mut Workflow) -> Option<String> {
-        let taken = self.preload.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let taken = self
+            .preload
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         let state = taken?;
         let model_id = state.model_id;
         match state.handle.await {
             Ok(Ok(seconds)) => {
                 self.stats.observe_load(&model_id, seconds);
-                if let Some(actual) = wf
-                    .estimate
-                    .get_mut("actual")
-                    .and_then(Value::as_object_mut)
-                {
+                if let Some(actual) = wf.estimate.get_mut("actual").and_then(Value::as_object_mut) {
                     let prev = actual
                         .get("hidden_load_s")
                         .and_then(Value::as_f64)
@@ -923,7 +920,11 @@ impl Orchestrator {
     }
 
     async fn cancel_preload(&self) {
-        let taken = self.preload.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let taken = self
+            .preload
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         if let Some(state) = taken {
             state.handle.abort();
             let _ = state.handle.await;
@@ -995,7 +996,8 @@ impl Orchestrator {
         }
 
         let costs = self.model_costs();
-        let reload_s: HashMap<String, f64> = costs.iter().map(|(k, v)| (k.clone(), v.load_s)).collect();
+        let reload_s: HashMap<String, f64> =
+            costs.iter().map(|(k, v)| (k.clone(), v.load_s)).collect();
         let last_used = self
             .last_used
             .lock()
@@ -1044,11 +1046,7 @@ impl Orchestrator {
         deps.models.load(model_id).await?;
         let seconds = started.elapsed().as_secs_f64();
         self.stats.observe_load(model_id, seconds);
-        if let Some(actual) = wf
-            .estimate
-            .get_mut("actual")
-            .and_then(Value::as_object_mut)
-        {
+        if let Some(actual) = wf.estimate.get_mut("actual").and_then(Value::as_object_mut) {
             let prev_sw = actual.get("switches").and_then(Value::as_u64).unwrap_or(0);
             let prev_ld = actual.get("load_s").and_then(Value::as_f64).unwrap_or(0.0);
             actual.insert("switches".to_string(), Value::from(prev_sw + 1));
@@ -1198,10 +1196,7 @@ impl Orchestrator {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(model_id.clone(), now_secs());
-        *self
-            .current_model
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(model_id.clone());
+        *self.current_model.lock().unwrap_or_else(|e| e.into_inner()) = Some(model_id.clone());
 
         let ct = stats
             .get("completion_tokens")
@@ -1267,11 +1262,7 @@ impl Orchestrator {
         Ok(())
     }
 
-    async fn wait_checkpoint(
-        &self,
-        wf: &mut Workflow,
-        step_id: &str,
-    ) -> Result<bool, CoreError> {
+    async fn wait_checkpoint(&self, wf: &mut Workflow, step_id: &str) -> Result<bool, CoreError> {
         let deps = self
             .deps
             .as_ref()
@@ -1420,10 +1411,7 @@ impl Orchestrator {
             evicted,
             preloaded,
         );
-        *self
-            .current_model
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(model_id.clone());
+        *self.current_model.lock().unwrap_or_else(|e| e.into_inner()) = Some(model_id.clone());
 
         if let Some(step) = wf.steps.iter_mut().find(|s| s.id == step_id) {
             step.status = StepStatus::Running;
@@ -1773,7 +1761,12 @@ impl Orchestrator {
                     }
                 }
                 Err(e) => {
-                    self.log_wf(&wf.id, "warn", &agent.name, &format!("Follow-up failed: {e}"));
+                    self.log_wf(
+                        &wf.id,
+                        "warn",
+                        &agent.name,
+                        &format!("Follow-up failed: {e}"),
+                    );
                 }
             }
 
@@ -1801,7 +1794,12 @@ impl Orchestrator {
                         &format!("Saving {}'s answer as {name}", agent.name),
                     );
                     let entry = self
-                        .save_answer(&name, &result.content, &loop_ctx.context, &mut follow_on_tool)
+                        .save_answer(
+                            &name,
+                            &result.content,
+                            &loop_ctx.context,
+                            &mut follow_on_tool,
+                        )
                         .await;
                     let ok = entry.status == "ok";
                     result.tool_calls.push(entry);

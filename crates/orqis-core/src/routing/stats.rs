@@ -50,10 +50,7 @@ impl RoutingStats {
     ) {
         {
             let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let entry = guard
-                .models
-                .entry(model_id.to_string())
-                .or_default();
+            let entry = guard.models.entry(model_id.to_string()).or_default();
             if completion_tokens >= 16 && gen_s > 0.0 && gen_s.is_finite() {
                 let tps = completion_tokens as f64 / gen_s;
                 entry.gen_tps = Some(round_dp(ema(entry.gen_tps, tps), 2));
@@ -74,10 +71,7 @@ impl RoutingStats {
         }
         {
             let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let entry = guard
-                .models
-                .entry(model_id.to_string())
-                .or_default();
+            let entry = guard.models.entry(model_id.to_string()).or_default();
             entry.load_s = Some(round_dp(ema(entry.load_s, seconds), 3));
             entry.load_n += 1;
         }
@@ -90,14 +84,8 @@ impl RoutingStats {
         }
         {
             let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let entry = guard
-                .agents
-                .entry(agent_id.to_string())
-                .or_default();
-            entry.prompt_tokens = Some(round_dp(
-                ema(entry.prompt_tokens, prompt_tokens as f64),
-                1,
-            ));
+            let entry = guard.agents.entry(agent_id.to_string()).or_default();
+            entry.prompt_tokens = Some(round_dp(ema(entry.prompt_tokens, prompt_tokens as f64), 1));
             entry.completion_tokens = Some(round_dp(
                 ema(entry.completion_tokens, completion_tokens as f64),
                 1,
@@ -189,7 +177,8 @@ mod tests {
 
     #[test]
     fn stats_learn_with_ema_and_persist() {
-        let dir = std::env::temp_dir().join(format!("orqis-routing-stats-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("orqis-routing-stats-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("routing_stats.json");
 

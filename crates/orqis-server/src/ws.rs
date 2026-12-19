@@ -3,14 +3,12 @@ use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgr
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
-use orqis_core::assistant::{
-    is_valid_extension_origin, AudioOutgoingFrame, BrowserSocketFrame,
-};
+use orqis_core::assistant::{is_valid_extension_origin, AudioOutgoingFrame, BrowserSocketFrame};
 use orqis_core::engine::Engine;
 use orqis_core::events::EventBus;
 use orqis_protocol::{
-    AudioClientControl, AudioClientHello, AudioServerReady, BrowserClientHello,
-    BrowserRpcResponse, BrowserServerConnected,
+    AudioClientControl, AudioClientHello, AudioServerReady, BrowserClientHello, BrowserRpcResponse,
+    BrowserServerConnected,
 };
 use std::sync::Arc;
 use std::time::Duration;

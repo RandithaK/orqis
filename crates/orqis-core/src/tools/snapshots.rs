@@ -77,8 +77,8 @@ impl SnapshotStore {
                 break;
             }
         }
-        let backup = backup
-            .ok_or_else(|| CoreError::Tool("Snapshot has no backed-up file".to_string()))?;
+        let backup =
+            backup.ok_or_else(|| CoreError::Tool("Snapshot has no backed-up file".to_string()))?;
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
