@@ -1,107 +1,115 @@
 # Orqis architecture
 
-Orqis has two processes: **Orqis Studio**, the Electron + React desktop app, and the **Orqis Engine**, a FastAPI server on `127.0.0.1:8765` that owns the models, the agents and all saved state. The app starts the engine, talks to it over REST and one WebSocket, and stops it on exit. If the app crashes, the engine notices that its parent has gone (`ORQIS_PARENT_PID`) and exits too, freeing the GPU.
+Orqis is built as a Cargo workspace producing a native desktop application (**Orqis Studio**, `orqis-studio`), a standalone HTTP/WS backend binary (`orqis-engine`), and a bundled ONNX Runtime image worker (`orqis-image-worker`).
+
+By default, **Orqis Studio** (`crates/orqis-app`) embeds `orqis-server` on an internal Tokio runtime bound to `127.0.0.1:8765`, managing engine startup, child-process guards, and shutdown inside one desktop process. For backend development or headless operation, you can run `orqis-engine` separately (`--parent-pid` / `ORQIS_PARENT_PID` watchdog supported) and start Studio with `ORQIS_NO_BACKEND=1`.
 
 ```
-Orqis Studio (apps/desktop)                 Orqis Engine (apps/api + packages/orqis_core)
-┌──────────────────────────┐   REST        ┌──────────────────────────────────────────────┐
-│ pages/  workspace/       │ ───────────▶  │ routes/*  ──▶  Engine                        │
-│ store/ (zustand)         │               │                ├─ ChatService     (chat.py)  │
-│   connection.ts ◀────────┼─ WebSocket ── │                ├─ Orchestrator    (agents)   │
-│   chat, liveRuns, models │   /ws events  │                ├─ ModelManager ──▶ Ollama /  │
-│   tools, projects, …     │               │                │                   llama.cpp │
-└──────────────────────────┘               │                ├─ ToolRunner      (files,    │
-                                           │                │                   Python)   │
-                                           │                ├─ ConversationStore (SQLite) │
-                                           │                ├─ SettingsStore, AgentStore  │
-                                           │                └─ ResourceMonitor (NVML)     │
-                                           └──────────────────────────────────────────────┘
+Orqis Studio (crates/orqis-app, GPUI)
+┌─────────────────────────────────────────────────────────────────────────┐
+│ shell/ (TitleBar, Sidebar, ApprovalDialog, AssistantOverlay 410×390)   │
+│ views/ (14 PageId routes via ViewRegistry)                              │
+│ stores/ (13 GPUI Entity stores, live-only — no Demo Mode)               │
+│   ├─ connection.rs  ◀── WS /ws (hello + 50 live EventBus events)        │
+│   ├─ client.rs      ──▶ HTTP /api/* (X-Orqis-Client security header)    │
+│   └─ audio.rs / hotkeys.rs (cpal + rodio 16kHz PCM16, global-hotkey)    │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │ Embedded Tokio runtime (or ORQIS_NO_BACKEND=1)
+                                ▼
+Orqis Server (crates/orqis-server, Axum)  ──▶  Orqis Core (crates/orqis-core)
+┌───────────────────────────────────────┐      ├─ Engine, SettingsStore, ConfigStore
+│ 84 HTTP /api/* routes                 │      ├─ ChatService & ContextManager
+│ 3 WebSockets:                         │      ├─ Orchestrator, Workflow DAG, Routers
+│   /ws, /ws/assistant/audio,           │      ├─ ModelManager, Registry, GGUF, Downloads
+│   /ws/assistant/browser               │      ├─ Inference (Ollama / llama-server)
+│ Security: RequireClientHeader, CORS   │      ├─ ToolRunner, Snapshots, Sandbox venv
+│ Parent PID watchdog (orqis-engine)    │      ├─ HistoryStore (SQLite WAL, 5 tables)
+└───────────────────────────────────────┘      ├─ Assistant (sherpa-onnx + DesktopBackend)
+                                               └─ ImageService ──▶ orqis-image-worker
+                                                                   (ort + tokenizers)
 ```
 
-## Engine components (`packages/orqis_core`)
+## Workspace crates (`crates/`)
 
-| Module | Role |
+| Crate | Binary / Role |
 |---|---|
-| `engine.py` | Builds every component and controls the order they start and stop. Only one GPU job runs at a time: a chat reply, an agent run, an assistant turn or an image job. |
-| `settings.py` | Changes made on the Settings page (VRAM/RAM budgets, threads, batch size, GPU layers, flash attention). Saved in `.orqis/settings.json` and applied on top of `configs/*.yaml`. |
-| `resources/` | Hardware monitor (psutil + NVML), model manager (load/unload within the VRAM budget), profiler and residency policies (workflow-aware, LRU, static). |
-| `inference/` | Providers: Ollama (Orqis runs its own server on port 11500) or one `llama-server` per model. |
-| `models/` | Model registry (`configs/models.yaml` plus your overrides), GGUF metadata reader, downloads. |
-| `chat.py` | Single-model chat: picks a model by role, streams the reply, runs the tool loop and saves everything to history. |
-| `orchestration/` | Multi-agent runs. The planner writes a plan, `workflow.py` turns it into a valid DAG, and the orchestrator routes each step, keeps the right models resident, runs the agents and handles checkpoints. |
-| `routing/` | Static and adaptive routers. The adaptive router plans all remaining steps at once with dynamic programming, using speeds learned from earlier runs (`routing_stats.json`). |
-| `context/` | What each agent sees: its role, the task, the outputs of the steps it depends on and the project's instructions and memory, trimmed to fit the context window. |
-| `tools/` | Tools for files, Python and the shell, with the folder guard, approvals and snapshots. |
-| `history/` | SQLite store: conversations, messages, runs and projects. |
-| `assistant/` | Voice sessions, browser pairing, desktop controls, approvals and local assistant preferences. |
-| `images/` | Image generation. `service.py` runs the worker process, setup, downloads, GPU handover and the gallery. `worker.py` runs inside `.orqis/image-venv`: ONNX Runtime + DirectML, a CLIP tokenizer and an Euler sampler, with no torch. |
+| `orqis-protocol` | Pure DTOs, 50+1 EventBus event types, 7 YAML configuration schemas (`configs/*.yaml`), and validation errors. |
+| `orqis-platform` | Frozen OS traits (`ChildGuard`, `GpuBackend`, `DesktopBackend`) with implementations for Windows (Win32 Job Objects, NVML, UI Automation), macOS (process groups, Metal, `AXUIElement`), and Linux (`PR_SET_PDEATHSIG`, NVML, AT-SPI2 / X11 / Wayland). |
+| `orqis-core` | Core engine: `ConfigStore`, `EventBus`, `SettingsStore`, `HistoryStore` (SQLite), `ModelRegistry` & `DownloadManager`, `ResourceMonitor` & `ModelManager`, `InferenceProvider` (`Ollama` / `llama.cpp`), `ChatService`, `Orchestrator` & adaptive/static `Router`, `ToolRunner` (`filesystem`, `tables`, `shell`, `python_executor`, `web`), `AssistantService` (`sherpa-onnx`), and `ImageService`. |
+| `orqis-image-worker` | Standalone `orqis-image-worker` binary communicating over stdin/stdout JSON lines: `ort` (dynamic ONNX Runtime loading for DirectML, CoreML, CUDA/CPU), `tokenizers` CLIP BPE, and deterministic Euler / Euler-a SD & SDXL pipelines. |
+| `orqis-server` | Axum router exposing all 84 HTTP endpoints and 3 WebSockets, `RequireClientHeader` & CORS middleware, constant-time WebSocket origin/token/pairing guards, and parent PID watchdog. |
+| `orqis-engine` | Standalone `orqis-engine` CLI binary (`--host`, `--port`, `--parent-pid`) and Tier 2 real-engine E2E suite. |
+| `orqis-ui-kit` | GPUI design system: light/dark theme tokens, embedded Inter & JetBrains Mono fonts, Loom SVG mark, 107 bundled Lucide SVGs, `pulldown-cmark` GFM Markdown with streaming caret, `canvas` charts (`LineChart`, `BarChart`, `ScatterChart`, `StackedBar`, `AssistantFace`), and UI primitives. |
+| `orqis-app` | `orqis-studio` GPUI desktop application: 13 live-only entity stores, 14 `PageId` views, floating `410×390` `AssistantOverlay`, global hotkeys, `cpal`/`rodio` audio bridge, native pickers (`rfd`), embedded `orqis-server`, and Tier 1 headless GPUI E2E suite. |
+
+## Live-only UI architecture (`orqis-app`)
+
+**Demo Mode has been removed** from the Rust/GPUI architecture (`orqis-studio`, `orqis-server`, and `orqis-core` have no mock dataset, no `ConnectionStatus::Demo`, and no fallback demo views). `ConnectionStore` connects to `/ws` with exponential backoff (`1s` → `10s`) and an `8s` handshake watchdog, transitioning between `Connecting`, `Live`, and `Disconnected` while dispatching `hello` snapshots and live events to 11 domain stores (`AppStore`, `ChatStore`, `RunStore`, `live_runs`, `ModelsStore`, `ProjectsStore`, `ResourcesStore`, `SettingsStore`, `ToolsStore`, `ImagesStore`, `AssistantStore`, `AgentsStore`).
+
+All 14 `PageId` routes (`home`, `workspace`, `assistant`, `images`, `projects`, `agents`, `models`, `orchestration`, `resources`, `tools`, `history`, `settings`, plus placeholder `automations` and `integrations`) are rendered through `ViewRegistry`.
 
 ## Projects
 
-A project is a row in the `projects` table: name, optional folder, description, instructions and a list of remembered facts. Conversations carry a `project` column.
+A project is a row in the SQLite `projects` table (`name`, optional `folder`, `description`, `instructions`, and `memory` JSON list). Conversations carry a `project` column.
 
-- **Creating a project with a folder** also connects that folder on the Tools page, if it isn't connected already. You choose read & write or read-only access.
-- **While a chat or task in a project runs**, `ToolRunner.focus` makes the project folder the default working folder. Relative paths resolve there, and Python runs there.
-- **Every system prompt** in the project includes the project's instructions and memory: chat, the planner, and each agent step (`context_manager.project_note`).
-- **Deleting a project** keeps its conversations in History and keeps its folder connected.
-- **The Generated tab** lists the files agents wrote in the project's runs, from each step's `files_abs`.
+- **Creating a project with a folder** automatically registers that folder on the Tools page (read-only or read/write) if it is not already connected.
+- **While a chat or task in a project runs**, `ToolRunner` scopes relative paths and Python execution to the project folder.
+- **Every system prompt** in the project includes the project's instructions and remembered facts: chat, planner, and each agent step.
+- **Deleting a project** retains its conversations in History and leaves its connected folder in Tools.
+- **The Artifacts / Generated tab** lists files produced by agent steps (`files_abs`).
 
-## Image generation and the GPU
+## Image generation and GPU handover
 
-Image jobs share the GPU with the language models. Only one runs at a time, under the same rule as chat, agent runs and assistant turns.
+Image jobs share the GPU with language models. Only one GPU job runs at a time (chat reply, agent run, assistant turn, or image generation):
 
-- **Starting a job:** `ImageService.generate` unloads every resident language model first.
-- **When chat or an agent asked for the image** (the `generate_image` tool), the job releases the image model at the end and reloads the language models it unloaded, so the agent's turn continues.
-- **Jobs from the Images page** keep the image model warm for `idle_release_s`.
-- **Before any language model loads,** `ModelManager.before_load` frees the image model.
-- **VRAM accounting:** the image model's VRAM counts in `ModelManager.vram_committed` while it is loaded.
-
-The worker is a child process attached to the same kill-on-close job object as the inference runtime. Cancelling a job kills the worker; the next job starts a new one.
+- **Starting a job:** `ImageService` unloads resident language models first.
+- **When chat or an agent invokes `generate_image`**, the worker releases the image model afterward and reloads the unloaded language models so the turn continues.
+- **Jobs from the Images page or Image mode** keep the image model warm for `idle_release_s` (`90s` default in `configs/images.yaml`).
+- **Before loading any language model**, `ModelManager` releases the resident image model and accounts for image VRAM while loaded.
+- **Native worker process:** `orqis-image-worker` runs as a child process under `ChildGuard` (Job Object on Windows, `PR_SET_PDEATHSIG`/process-group cleanup on Unix). Cancelling a job kills the worker cleanly; the next job spawns a fresh worker.
 
 ## State on disk
 
-| What | Where (development) | Where (installed app) | Variable |
+| What | Development checkout | Installed app (`dirs::data_local_dir()/Orqis`) | Variable |
 |---|---|---|---|
-| Database, settings, snapshots, sandbox venv, Ollama store | `.orqis/` | `%APPDATA%\Orqis Studio\data` | `ORQIS_DATA_DIR` |
-| GGUF model files | `models/` | `%APPDATA%\Orqis Studio\models` | `ORQIS_MODELS_DIR` |
-| Image models (ONNX) | `models/images/<id>` | `%APPDATA%\Orqis Studio\models\images` | `ORQIS_MODELS_DIR` |
-| Image runtime, gallery index | `.orqis/image-venv`, `.orqis/images/gallery.jsonl` | under `data` | `ORQIS_DATA_DIR` |
-| Default configs | `configs/` | `resources/engine/configs` | `ORQIS_CONFIG_DIR` |
+| SQLite DB (`orqis.db`), settings, snapshots, sandbox venv, Ollama store, logs | `.orqis/` | `<local_data>/Orqis/data` | `ORQIS_DATA_DIR` |
+| GGUF model files, `assistant.ollama.json` | `models/` | `<local_data>/Orqis/models` | `ORQIS_MODELS_DIR` |
+| Image models (ONNX) | `models/images/<id>/` | `<local_data>/Orqis/models/images/<id>/` | `ORQIS_MODELS_DIR` |
+| Voice models (KWS/VAD/ASR/TTS) | `models/assistant-voice/` | `<local_data>/Orqis/models/assistant-voice/` | `ORQIS_MODELS_DIR` |
+| Image gallery index (`gallery.jsonl`), `assistant-runtime/` markers | under `data` | under `data` | `ORQIS_DATA_DIR` |
+| Default YAML schemas (`7` files) | `configs/` | Packaged `configs/` (or exe-adjacent `configs/`) | `ORQIS_CONFIG_DIR` |
 
-## API
+SQLite (`.orqis/orqis.db`) runs in `WAL` mode with `foreign_keys=ON` across 5 tables (`conversations`, `messages`, `runs`, `projects`, `assistant_memories`), including automatic pre-M4 schema migration (`tool_calls` column) and startup crash recovery for interrupted `streaming` messages or `planning`/`running`/`awaiting` runs.
 
-All routes are under `/api`. State-changing requests must send the `X-Orqis-Client` header, which blocks cross-site requests from web pages. The live API docs are at http://127.0.0.1:8765/docs.
+## HTTP & WebSocket API
+
+All 84 HTTP endpoints are under `/api` alongside 3 WebSockets (`/ws`, `/ws/assistant/audio`, `/ws/assistant/browser`). State-changing HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) require a non-empty `X-Orqis-Client` header (`403` otherwise) and enforce strict loopback CORS and WebSocket `Origin` checks.
 
 | Area | Routes |
 |---|---|
-| System | `GET /health`, `/system`, `/resources`, `/runtime` |
-| Settings | `GET/PUT /settings` (engine settings), `GET/PUT /orchestration` (router, residency, preload, approvals) |
-| Models | `GET /models`, `/catalog`, `/storage`; `POST /models/{id}/load`, `/unload`, `/profile`, `/download`; `PUT /models/{id}/config`; `POST /models/import` |
-| Chat | `POST /chat`, `/chat/cancel`; `GET /chat/route` |
-| History | `GET /conversations` (filters: `kind`, `q`, `project`), `GET/PATCH/DELETE /conversations/{id}`, `DELETE /conversations` (all) |
-| Projects | `GET/POST /projects`, `GET/PUT/DELETE /projects/{id}`, `GET /projects/{id}/files`, `/projects/{id}/artifacts` |
-| Agent runs | `POST /runs`, `GET /runs/active`, `GET /runs/{id}`, `POST /runs/{id}/stop`, `/retry`, `/steps/{step}/checkpoint` |
-| Agents | `GET/POST /agents`, `PUT/DELETE /agents/{id}` |
-| Routing | `GET/DELETE /routing/stats` |
-| Tools | `GET /tools`, `/tools/activity`, `/tools/file`; `PUT /tools/groups/{id}`, `/tools/settings`; `POST/DELETE /tools/roots`; `POST /tools/run`, `/tools/sandbox/setup`, `/tools/snapshots/restore`; `GET /approvals`, `POST /approvals/{id}` |
-| Images | `GET /images`; `POST /images/setup`; `POST/DELETE /images/models/{id}/download`; `DELETE /images/models/{id}`; `POST /images/generate` (202), `/images/cancel`; `GET /images/gallery?project=` |
+| System (`3`) | `GET /api/health`, `/api/system`, `/api/resources` |
+| Settings (`2`) | `GET/PUT /api/settings` |
+| Models (`12`) | `GET /api/runtime`, `/api/models`, `/api/catalog`, `/api/storage`; `POST /api/models/{id}/{load,unload,profile,download}`, `/api/catalog/{id}/download`, `/api/models/import`; `PUT /api/models/{id}/config`; `DELETE /api/downloads/{key}` |
+| Chat & History (`8`) | `POST /api/chat`, `/api/chat/cancel`; `GET /api/chat/route`; `GET/DELETE /api/conversations`; `GET/PATCH/DELETE /api/conversations/{id}` |
+| Projects (`7`) | `GET/POST /api/projects`; `GET/PUT/DELETE /api/projects/{id}`; `GET /api/projects/{id}/{files,artifacts}` |
+| Runs, Agents & Routing (`14`) | `POST /api/runs`, `/api/runs/{id}/{stop,retry}`, `/api/runs/{id}/steps/{step}/checkpoint`; `GET /api/runs/active`, `/api/runs/{id}`; `GET/POST /api/agents`; `PUT/DELETE /api/agents/{id}`; `GET/PUT /api/orchestration`; `GET/DELETE /api/routing/stats` |
+| Tools & Approvals (`12`) | `GET /api/tools`, `/api/tools/activity`, `/api/tools/file`, `/api/approvals`; `PUT /api/tools/groups/{id}`, `/api/tools/settings`; `POST/DELETE /api/tools/roots`; `POST /api/tools/{run,sandbox/setup,snapshots/restore}`, `/api/approvals/{id}` |
+| Images (`9`) | `GET /api/images`, `/api/images/gallery`; `POST /api/images/{setup,generate,chat,cancel}`; `POST/DELETE /api/images/models/{id}/download`; `DELETE /api/images/models/{id}` |
+| Assistant (`17`) | `GET /api/assistant/status`; `GET/PUT /api/assistant/settings`; `POST /api/assistant/{setup,setup/cancel,start,stop,interrupt,listen,turn,voice/preview,browser/pair}`; `DELETE /api/assistant/browser`; `GET/DELETE /api/assistant/memories`; `PUT/DELETE /api/assistant/memories/{key}` |
 
-`POST /chat` and `POST /runs` take an optional `project_id`. It is used only when the request starts a new conversation; an existing conversation keeps its project.
+`POST /api/chat` and `POST /api/runs` accept an optional `project_id` when starting a new conversation; existing conversations keep their project.
 
 ## Events (`/ws`)
 
-The first message is `hello` (version, system info, recent resource samples). Then come live events, each `{type, ts, data}`:
+The initial message is `hello` (`{version, system, history}`). Live EventBus events follow `{type, ts, data}` across 50 distinct event types (`38` core + `12` assistant):
 
 | Prefix | Events |
 |---|---|
-| `resources.` | `sample` (once per second) |
-| `model.` / `models.` | `state`, `download`, `profile`, `profiling`, `import`; `models.changed` |
+| `resources.` | `sample` (every `sample_interval_s`) |
+| `model.` / `models.` | `state`, `download`, `profile`, `profiling`, `import`, `evicted`; `models.changed` |
 | `chat.` | `started`, `status`, `delta`, `tool`, `done` |
-| `run.` / `step.` / `route.` | `run.created`, `planned`, `status`, `log`, `done`; `step.status`, `delta`, `tool`; `route.decided` |
-| `tool.` / `tools.` / `approval.` | `tool.activity`; `tools.changed`, `sandbox`; `approval.requested`, `resolved` |
-| `image.` / `images.` | `image.started`, `progress`, `created`, `done`; `images.setup`, `download`, `changed` |
+| `run.` / `step.` / `route.` | `run.created`, `run.planned`, `run.status`, `run.log`, `run.done`; `step.status`, `step.delta`, `step.tool`; `route.decided` |
+| `tool.` / `tools.` / `approval.` | `tool.activity`; `tools.changed`, `tools.sandbox`; `approval.requested`, `approval.resolved` |
+| `image.` / `images.` | `image.started`, `image.progress`, `image.created`, `image.done`; `images.setup`, `images.download`, `images.optimize`, `images.changed` |
+| `assistant.` | `state`, `microphone`, `setup`, `browser`, `memories`, `transcript`, `error`, `started`, `delta`, `tool`, `done`, `settings` |
 | other | `agents.changed`, `projects.changed`, `settings.changed` |
-
-## Demo mode
-
-If the engine can't be reached within 4 seconds, the app shows sample data and a **Demo data** badge. Pages with a live counterpart (`Live*.tsx`) switch over as soon as the engine connects. The sample data in `data/mock.ts` is used only while disconnected.
