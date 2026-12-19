@@ -1,8 +1,5 @@
-mod pipeline;
-mod tokenizer;
-
+use orqis_image_worker::pipeline::{init_environment, save_png, Pipeline};
 use orqis_protocol::{WorkerCommand, WorkerEvent};
-use pipeline::{init_environment, save_png, Pipeline};
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::time::Instant;
@@ -25,22 +22,12 @@ fn command_id(cmd: &WorkerCommand) -> String {
 }
 
 fn main() {
-    let env = match init_environment() {
-        Ok(env) => env,
-        Err(err) => {
-            emit(&WorkerEvent::Error {
-                id: None,
-                message: format!("{err:#}"),
-            });
-            std::process::exit(1);
-        }
-    };
-
     emit(&WorkerEvent::Ready {
         id: None,
         pid: std::process::id(),
     });
 
+    let mut env = None;
     let mut pipe: Option<Pipeline> = None;
     let stdin = io::stdin();
     for line_res in stdin.lock().lines() {
@@ -112,8 +99,12 @@ fn main() {
                     if need_reload {
                         emit(&WorkerEvent::Loading { id: id.clone() });
                         pipe = None;
+                        if env.is_none() {
+                            env = Some(init_environment()?);
+                        }
+                        let ort_env = env.as_ref().expect("ORT environment initialized");
                         pipe = Some(Pipeline::load(
-                            &env,
+                            ort_env,
                             &model_dir,
                             options.cpu_text_encoders,
                         )?);

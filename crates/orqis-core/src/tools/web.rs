@@ -10,11 +10,16 @@ const DEFAULT_DDG_HTML_URL: &str = "https://html.duckduckgo.com/html/";
 const USER_AGENT: &str = "Orqis/0.1 (local desktop assistant; +https://github.com/RandithaK/orqis)";
 
 fn is_test_fakes() -> bool {
+    if let Ok(val) = std::env::var("ORQIS_TEST_FAKES") {
+        let lower = val.trim().to_ascii_lowercase();
+        if matches!(lower.as_str(), "0" | "false" | "no" | "off") {
+            return false;
+        }
+        if matches!(lower.as_str(), "1" | "true" | "yes" | "on") {
+            return true;
+        }
+    }
     cfg!(feature = "test-fakes")
-        || matches!(
-            std::env::var("ORQIS_TEST_FAKES").as_deref(),
-            Ok("1") | Ok("true")
-        )
 }
 
 fn decode_entities(input: &str) -> String {
