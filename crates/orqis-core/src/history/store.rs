@@ -937,7 +937,7 @@ fn walk_tree(
         let is_dir = ft.is_dir();
         entries.push((is_dir, name, entry.path(), is_symlink));
     }
-    entries.sort_by(|a, b| (!a.0, a.1.to_lowercase()).cmp(&(!b.0, b.1.to_lowercase())));
+    entries.sort_by_key(|a| (!a.0, a.1.to_lowercase()));
 
     let mut nodes = Vec::new();
     for (is_dir, name, path, is_symlink) in entries {
