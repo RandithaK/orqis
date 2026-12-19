@@ -43,10 +43,11 @@ fn worker_ipc_protocol_handles_lifecycle_and_missing_model() {
     let stdout = child.stdout.take().unwrap();
     let mut lines = BufReader::new(stdout).lines();
 
-    let read_event = |lines: &mut std::io::Lines<BufReader<std::process::ChildStdout>>| -> WorkerEvent {
-        let line = lines.next().expect("worker stdout EOF").expect("read line");
-        serde_json::from_str(&line).unwrap_or_else(|e| panic!("bad JSON '{line}': {e}"))
-    };
+    let read_event =
+        |lines: &mut std::io::Lines<BufReader<std::process::ChildStdout>>| -> WorkerEvent {
+            let line = lines.next().expect("worker stdout EOF").expect("read line");
+            serde_json::from_str(&line).unwrap_or_else(|e| panic!("bad JSON '{line}': {e}"))
+        };
 
     // 1. Ready on startup (even without onnxruntime dylib installed)
     match read_event(&mut lines) {

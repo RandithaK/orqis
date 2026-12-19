@@ -5318,6 +5318,7 @@ name = "orqis-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "base64 0.22.1",
  "chrono",
  "cpal",
@@ -5386,11 +5387,18 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "futures-util",
+ "hex",
  "orqis-core",
  "orqis-platform",
  "orqis-protocol",
  "orqis-server",
+ "reqwest",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "tokio-tungstenite 0.26.2",
  "tracing",
  "tracing-subscriber",
 ]
@@ -5432,6 +5440,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "thiserror 2.0.21",
 ]
 
@@ -5441,19 +5450,25 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.22.1",
  "futures-util",
  "hex",
  "orqis-core",
  "orqis-platform",
  "orqis-protocol",
  "regex",
+ "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "sha2 0.10.9",
  "subtle",
  "tokio",
+ "tokio-tungstenite 0.26.2",
  "tower-http",
  "tracing",
+ "url",
 ]
 
 [[package]]
