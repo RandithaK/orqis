@@ -1,4 +1,4 @@
-use gpui::{App, Global, Hsla, Rgba, SharedString, px};
+use gpui::{px, App, Global, Hsla, Rgba, SharedString};
 
 /// Sans-serif UI font family embedded by `orqis-ui-kit`.
 pub const FONT_SANS: &str = "Inter";

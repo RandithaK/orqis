@@ -1,4 +1,4 @@
-use gpui::{Hsla, Pixels, Styled, Svg, svg};
+use gpui::{svg, Hsla, Pixels, Styled, Svg};
 
 use crate::assets::BRAND_MARK_PATH;
 
