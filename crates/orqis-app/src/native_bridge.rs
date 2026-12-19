@@ -212,7 +212,15 @@ mod tests {
 
     #[test]
     fn file_uri_encodes_spaces_cleanly() {
-        let uri = file_uri_for_path(Path::new("/tmp/orqis test file.txt"));
-        assert_eq!(uri.as_deref(), Some("file:///tmp/orqis%20test%20file.txt"));
+        let sample = std::env::temp_dir().join("orqis test file.txt");
+        let uri = file_uri_for_path(&sample);
+        assert!(
+            uri.as_deref().is_some_and(|u| {
+                u.starts_with("file:///")
+                    && u.ends_with("/orqis%20test%20file.txt")
+                    && !u.contains(' ')
+            }),
+            "unexpected file URI: {uri:?}"
+        );
     }
 }
