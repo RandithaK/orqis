@@ -97,10 +97,22 @@ fn resolve_dirs() -> StudioDirs {
                 exe.join("configs"),
                 exe.join("../Resources/configs"),
                 exe.join("../configs"),
+                exe.join("../share/orqis-studio/configs"),
+                exe.join("../lib/orqis-studio/configs"),
+                exe.join("../lib/Orqis Studio/configs"),
             ] {
                 if candidate.is_dir() {
                     return candidate;
                 }
+            }
+        }
+        for candidate in [
+            PathBuf::from("/usr/share/orqis-studio/configs"),
+            PathBuf::from("/usr/lib/orqis-studio/configs"),
+            PathBuf::from("/usr/lib/Orqis Studio/configs"),
+        ] {
+            if candidate.is_dir() {
+                return candidate;
             }
         }
         PathBuf::from("configs")
