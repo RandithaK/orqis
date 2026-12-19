@@ -70,11 +70,16 @@ fn scan_mtimes(base: &Path, limit: usize) -> HashMap<PathBuf, SystemTime> {
 }
 
 fn is_test_fakes() -> bool {
+    if let Ok(val) = std::env::var("ORQIS_TEST_FAKES") {
+        let lower = val.trim().to_ascii_lowercase();
+        if matches!(lower.as_str(), "0" | "false" | "no" | "off") {
+            return false;
+        }
+        if matches!(lower.as_str(), "1" | "true" | "yes" | "on") {
+            return true;
+        }
+    }
     cfg!(feature = "test-fakes")
-        || matches!(
-            std::env::var("ORQIS_TEST_FAKES").as_deref(),
-            Ok("1") | Ok("true")
-        )
 }
 
 pub struct PythonSandbox {
