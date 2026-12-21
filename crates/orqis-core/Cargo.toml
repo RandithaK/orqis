@@ -19,7 +19,6 @@ serde_yaml_ng = { workspace = true }
 rusqlite = { workspace = true }
 reqwest = { workspace = true }
 thiserror = { workspace = true }
-anyhow = { workspace = true }
 tracing = { workspace = true }
 subtle = { workspace = true }
 sha2 = { workspace = true }

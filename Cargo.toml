@@ -41,7 +41,6 @@ sysinfo = "0.33"
 url = "2"
 clap = { version = "4", features = ["derive", "env"] }
 png = "0.17"
-ndarray = "0.16"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 futures-util = "0.3"
