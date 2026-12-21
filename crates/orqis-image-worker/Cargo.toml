@@ -17,7 +17,6 @@ serde_json = { workspace = true }
 ort = { workspace = true, features = ["half"] }
 half = "2"
 tokenizers = { workspace = true }
-ndarray = { workspace = true }
 png = { workspace = true }
 rand = { workspace = true }
 

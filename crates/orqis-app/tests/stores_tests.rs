@@ -599,19 +599,61 @@ fn engine_client_parses_detail_errors_and_sets_client_header_on_mutations() {
         let addr = listener.local_addr().unwrap();
 
         let srv = tokio::spawn(async move {
+            async fn read_http_request(
+                sock: &mut tokio::net::TcpStream,
+            ) -> std::io::Result<String> {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let header_end = loop {
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break pos;
+                    }
+                    let n = sock.read(&mut chunk).await?;
+                    if n == 0 {
+                        return Ok(String::from_utf8_lossy(&buf).to_string());
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                };
+
+                let headers = String::from_utf8_lossy(&buf[..header_end]);
+                let content_length = headers
+                    .split("\r\n")
+                    .skip(1)
+                    .find_map(|line| {
+                        let (name, val) = line.split_once(':')?;
+                        if name.trim().eq_ignore_ascii_case("content-length") {
+                            val.trim().parse::<usize>().ok()
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or(0);
+
+                let total_len = header_end + 4 + content_length;
+                while buf.len() < total_len {
+                    let n = sock.read(&mut chunk).await?;
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+
+                Ok(String::from_utf8_lossy(&buf).to_string())
+            }
+
             let mut captured = Vec::new();
             for idx in 0..2 {
                 let (mut sock, _) = listener.accept().await.unwrap();
-                let mut buf = vec![0u8; 4096];
-                let n = sock.read(&mut buf).await.unwrap();
-                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req = read_http_request(&mut sock).await.unwrap();
                 captured.push(req);
                 let resp = if idx == 0 {
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
                 } else {
-                    "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: 27\r\n\r\n{\"detail\":\"Busy right now\"}"
+                    "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: 27\r\nConnection: close\r\n\r\n{\"detail\":\"Busy right now\"}"
                 };
                 sock.write_all(resp.as_bytes()).await.unwrap();
+                sock.flush().await.unwrap();
+                let _ = sock.shutdown().await;
             }
             captured
         });
