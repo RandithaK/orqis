@@ -43,4 +43,4 @@ installer-icon = "assets/brand/icon.ico"
 languages = ["en-US"]
 
 [macos]
-minimum-system-version = "13.0"
+minimum-system-version = "14.0"

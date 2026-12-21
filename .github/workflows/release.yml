@@ -19,40 +19,38 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  MACOSX_DEPLOYMENT_TARGET: "14.0"
+
 jobs:
   package:
-    name: Build & Verify / ${{ matrix.target }}
+    name: Build & Verify / ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-            platform: windows
-            arch: x64
-            static_only: false
-          - target: aarch64-pc-windows-msvc
-            os: windows-latest
-            platform: windows
-            arch: arm64
-            static_only: true
-          - target: x86_64-unknown-linux-gnu
+          - name: Linux x64
             os: ubuntu-24.04
             platform: linux
-            arch: x64
-            static_only: false
-          - target: aarch64-unknown-linux-gnu
+            targets: x86_64-unknown-linux-gnu
+            rust_targets: x86_64-unknown-linux-gnu
+          - name: Linux ARM64
             os: ubuntu-24.04-arm
             platform: linux
-            arch: arm64
-            static_only: false
-          - target: aarch64-apple-darwin
+            targets: aarch64-unknown-linux-gnu
+            rust_targets: aarch64-unknown-linux-gnu
+          - name: Windows
+            os: windows-latest
+            platform: windows
+            targets: "x86_64-pc-windows-msvc,aarch64-pc-windows-msvc"
+            rust_targets: "x86_64-pc-windows-msvc,aarch64-pc-windows-msvc"
+          - name: macOS ARM64
             os: macos-latest
             platform: macos
-            arch: arm64
-            static_only: false
+            targets: aarch64-apple-darwin
+            rust_targets: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4
 
@@ -69,7 +67,7 @@ jobs:
             patchelf desktop-file-utils rpm cpio squashfs-tools file curl
           sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
 
-      - name: Install NSIS & WiX on Windows
+      - name: Install NSIS, WiX v3.14 & WiX v5 on Windows
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
@@ -106,13 +104,27 @@ jobs:
             Copy-Item -Path (Join-Path $wixDir '*') -Destination $wixToolsDir -Recurse -Force
           }
 
+          $dotnetTools = Join-Path $env:USERPROFILE '.dotnet\tools'
+          $dotnetTools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          if ($env:PATH -notlike "*$dotnetTools*") {
+            $env:PATH = "$dotnetTools;$env:PATH"
+          }
+          if (-not (Test-Path (Join-Path $dotnetTools 'wix.exe'))) {
+            dotnet tool install --global wix --version 5.0.2
+            if ($LASTEXITCODE -ne 0) { throw "dotnet tool install wix failed with exit code $LASTEXITCODE" }
+          }
+          wix extension add --global WixToolset.UI.wixext/5.0.2
+          if ($LASTEXITCODE -ne 0) { throw "wix extension add WixToolset.UI.wixext failed with exit code $LASTEXITCODE" }
+          wix extension add --global WixToolset.Util.wixext/5.0.2
+          if ($LASTEXITCODE -ne 0) { throw "wix extension add WixToolset.Util.wixext failed with exit code $LASTEXITCODE" }
+
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust_targets }}
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.target }}
+          key: release-${{ matrix.name }}
 
       - name: Install cargo-packager
         uses: taiki-e/install-action@v2
@@ -134,96 +146,49 @@ jobs:
         uses: actions/cache@v4
         with:
           path: target/sherpa-onnx-prebuilt
-          key: sherpa-onnx-v2.0.4-${{ matrix.target }}-release-v2
+          key: sherpa-onnx-v2.0.4-${{ runner.os }}-${{ runner.arch }}-release-v2
 
-      - name: Ensure sherpa-onnx prebuilt libs match target
+      - name: Cache sherpa-onnx prebuilt libs (Windows ARM64)
+        if: matrix.platform == 'windows'
+        uses: actions/cache@v4
+        with:
+          path: target/sherpa-onnx-prebuilt-arm64
+          key: sherpa-onnx-v2.0.4-Windows-ARM64-release-v2
+
+      - name: Ensure sherpa-onnx prebuilt libs match Cargo fingerprint
         shell: bash
         run: |
           if [ ! -d target/sherpa-onnx-prebuilt ] || [ -z "$(find target/sherpa-onnx-prebuilt -type f -name '*sherpa-onnx-c-api*' 2>/dev/null)" ]; then
-            rm -rf target/sherpa-onnx-prebuilt target/*/build/sherpa-onnx-sys* target/*/.fingerprint/sherpa-onnx-sys* target/*/deps/*sherpa_onnx*
+            rm -rf target/sherpa-onnx-prebuilt \
+              target/*/build/sherpa-onnx-sys* target/*/.fingerprint/sherpa-onnx-sys* target/*/deps/*sherpa_onnx* \
+              target/*/*/build/sherpa-onnx-sys* target/*/*/.fingerprint/sherpa-onnx-sys* target/*/*/deps/*sherpa_onnx*
           fi
+
+      - name: Build Unix release binaries
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="${{ matrix.targets }}"
           if [ -d target/sherpa-onnx-prebuilt ]; then
-            mkdir -p "target/${{ matrix.target }}/release"
-            find target/sherpa-onnx-prebuilt \( -type f -o -type l \) \( -name '*.so*' -o -name '*.dylib' -o -name '*.dll' \) -exec cp -RPf {} "target/${{ matrix.target }}/release/" \; 2>/dev/null || true
+            mkdir -p "target/${TARGET}/release"
+            find target/sherpa-onnx-prebuilt \( -type f -o -type l \) \( -name '*.so*' -o -name '*.dylib' \) -exec cp -RPf {} "target/${TARGET}/release/" \; 2>/dev/null || true
           fi
-
-      - name: Build release binaries
-        run: |
-          cargo build --release --target ${{ matrix.target }} -p orqis-app --bin orqis-studio
-          cargo build --release --target ${{ matrix.target }} -p orqis-image-worker --bin orqis-image-worker
-
-      - name: Stage Windows runtime libraries (DirectML ORT + sherpa-onnx)
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $target = '${{ matrix.target }}'
-          $arch = '${{ matrix.arch }}'
-          $relDir = "target/$target/release"
-          $ortDir = 'runtime/onnxruntime'
-          $sherpaDir = 'runtime/sherpa'
-          Remove-Item -Recurse -Force $ortDir, $sherpaDir -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $ortDir, $sherpaDir | Out-Null
-
-          Get-ChildItem -Path $relDir -Filter '*sherpa-onnx*.dll' -File | ForEach-Object {
-              Copy-Item -LiteralPath $_.FullName -Destination $sherpaDir -Force
-          }
-          if (Test-Path 'target/sherpa-onnx-prebuilt') {
-              Get-ChildItem -Path 'target/sherpa-onnx-prebuilt' -Recurse -Filter '*sherpa-onnx*.dll' -File | ForEach-Object {
-                  Copy-Item -LiteralPath $_.FullName -Destination $sherpaDir -Force
-              }
-              $sherpaOrt = Get-ChildItem -Path 'target/sherpa-onnx-prebuilt' -Recurse -Filter 'onnxruntime.dll' -File | Select-Object -First 1
-              if ($sherpaOrt) {
-                  Copy-Item -LiteralPath $sherpaOrt.FullName -Destination $sherpaDir -Force
-              }
-          }
-          if (-not (Get-ChildItem -Path $sherpaDir -Filter '*sherpa-onnx*.dll')) {
-              throw 'Failed to locate sherpa-onnx DLLs for staging'
-          }
-
-          $tmp = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'ort-stage')
-          $ortNupkg = Join-Path $tmp.FullName 'ort-dml.zip'
-          Invoke-WebRequest -Uri 'https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime.DirectML/1.22.0' -OutFile $ortNupkg
-          $ortExtract = Join-Path $tmp.FullName 'ort-dml'
-          Expand-Archive -LiteralPath $ortNupkg -DestinationPath $ortExtract -Force
-
-          $rid = if ($arch -eq 'arm64') { 'win-arm64' } else { 'win-x64' }
-          $nativeDir = Join-Path $ortExtract "runtimes/$rid/native"
-          if (Test-Path $nativeDir) {
-              Copy-Item -Path (Join-Path $nativeDir '*.dll') -Destination $ortDir -Force
-          } else {
-              $ortZip = Join-Path $tmp.FullName "onnxruntime-$rid.zip"
-              Invoke-WebRequest -Uri "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-$rid-1.22.0.zip" -OutFile $ortZip
-              $ortZipOut = Join-Path $tmp.FullName 'ort-zip'
-              Expand-Archive -LiteralPath $ortZip -DestinationPath $ortZipOut -Force
-              Get-ChildItem -Path $ortZipOut -Recurse -Filter 'onnxruntime*.dll' -File | ForEach-Object {
-                  Copy-Item -LiteralPath $_.FullName -Destination $ortDir -Force
-              }
-          }
-
-          if (-not (Test-Path (Join-Path $ortDir 'DirectML.dll'))) {
-              $dmlNupkg = Join-Path $tmp.FullName 'dml.zip'
-              Invoke-WebRequest -Uri 'https://www.nuget.org/api/v2/package/Microsoft.AI.DirectML/1.15.4' -OutFile $dmlNupkg
-              $dmlOut = Join-Path $tmp.FullName 'dml'
-              Expand-Archive -LiteralPath $dmlNupkg -DestinationPath $dmlOut -Force
-              $dmlDll = Join-Path $dmlOut "runtimes/$rid/native/DirectML.dll"
-              if (Test-Path $dmlDll) {
-                  Copy-Item -LiteralPath $dmlDll -Destination $ortDir -Force
-              }
-          }
-
-          if (-not (Test-Path (Join-Path $ortDir 'onnxruntime.dll'))) {
-              throw "onnxruntime.dll missing from $ortDir"
-          }
+          cargo build --release --target "$TARGET" -p orqis-app --bin orqis-studio
+          cargo build --release --target "$TARGET" -p orqis-image-worker --bin orqis-image-worker
 
       - name: Stage Unix runtime libraries (ORT + sherpa-onnx)
         if: matrix.platform != 'windows'
         shell: bash
         run: |
           set -euo pipefail
-          TARGET="${{ matrix.target }}"
+          TARGET="${{ matrix.targets }}"
+          ARCH="x64"
+          if [[ "$TARGET" == aarch64-* ]]; then
+            ARCH="arm64"
+          fi
           REL_DIR="target/${TARGET}/release"
-          rm -rf runtime/onnxruntime runtime/sherpa
+          rm -rf runtime/onnxruntime runtime/sherpa /tmp/ort.tgz /tmp/ort-unpack
           mkdir -p runtime/onnxruntime runtime/sherpa
 
           if [ "${{ matrix.platform }}" = "linux" ]; then
@@ -234,7 +199,7 @@ jobs:
             fi
             test -n "$(find runtime/sherpa -name '*sherpa-onnx*.so*' -print -quit)"
 
-            if [ "${{ matrix.arch }}" = "arm64" ]; then
+            if [ "$ARCH" = "arm64" ]; then
               ORT_TGZ="onnxruntime-linux-aarch64-1.22.0.tgz"
             else
               ORT_TGZ="onnxruntime-linux-x64-1.22.0.tgz"
@@ -265,129 +230,16 @@ jobs:
             fi
           fi
 
-      - name: Build Windows packages & checksums
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $target = '${{ matrix.target }}'
-          $arch = '${{ matrix.arch }}'
-          $relDir = "target/$target/release"
-          $outDir = 'dist-out'
-          Remove-Item -Recurse -Force $outDir, 'dist-stage' -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-
-          $cargoToml = Get-Content -LiteralPath 'Cargo.toml' -Raw
-          if ($cargoToml -match '(?ms)\[workspace\.package\].*?^\s*version\s*=\s*"([^"]+)"') {
-              $version = $Matches[1]
-          } else {
-              throw 'Failed to parse version from Cargo.toml'
-          }
-
-          New-Item -ItemType Directory -Force -Path 'target/release' | Out-Null
-          Copy-Item "$relDir/orqis-studio.exe", "$relDir/orqis-image-worker.exe" -Destination 'target/release' -Force
-          Get-ChildItem -Path 'runtime/sherpa' -Filter '*.dll' -File -ErrorAction SilentlyContinue | ForEach-Object {
-              Copy-Item -LiteralPath $_.FullName -Destination 'target/release' -Force
-          }
-
-          cargo packager --release --config Packager.toml --formats nsis --target $target --binaries-dir $relDir --out-dir $outDir
-          if ($LASTEXITCODE -ne 0) {
-              throw "cargo packager (nsis) failed with exit code $LASTEXITCODE"
-          }
-
-          cargo packager --release --config Packager.toml --formats wix --target $target --binaries-dir $relDir --out-dir $outDir
-          if ($LASTEXITCODE -ne 0) {
-              Write-Warning "cargo packager (wix) failed with exit code $LASTEXITCODE; refreshing WixTools caches with C:\wix314 and retrying..."
-              foreach ($root in @(
-                  (Join-Path $env:USERPROFILE '.cache'),
-                  $env:LOCALAPPDATA
-              )) {
-                  if ($root -and (Test-Path $root)) {
-                      $pkgCache = Join-Path $root '.cargo-packager'
-                      New-Item -ItemType Directory -Force -Path (Join-Path $pkgCache 'WixTools') | Out-Null
-                      Get-ChildItem -Path $pkgCache -Directory -Filter 'WixTools*' -ErrorAction SilentlyContinue | ForEach-Object {
-                          Copy-Item -Path 'C:\wix314\*' -Destination $_.FullName -Recurse -Force
-                      }
-                  }
-              }
-
-              cargo packager --release --config Packager.toml --formats wix --target $target --binaries-dir $relDir --out-dir $outDir
-              if ($LASTEXITCODE -ne 0) {
-                  $wixExit = $LASTEXITCODE
-                  $wxs = Get-ChildItem -Path "$outDir\.cargo-packager\wix\*\main.wxs" -File -ErrorAction SilentlyContinue | Select-Object -First 1
-                  if ($arch -eq 'arm64' -and $wxs) {
-                      Write-Warning "cargo packager (wix) failed for arm64 (exit code $wixExit); patching $($wxs.FullName) and invoking WiX v3.14 directly..."
-                      $wxsText = Get-Content -LiteralPath $wxs.FullName -Raw
-                      $patchedWxs = $wxsText -replace '(\$\(sys\.BUILDARCH\)\s*=\s*("?)x64\2)', '($1 or $$(sys.BUILDARCH) = ${2}arm64${2})'
-                      if ($patchedWxs -ceq $wxsText) {
-                          throw "Failed to locate sys.BUILDARCH x64 check in $($wxs.FullName)"
-                      }
-                      [IO.File]::WriteAllText($wxs.FullName, $patchedWxs, [Text.UTF8Encoding]::new($false))
-
-                      Write-Host "Patched $($wxs.FullName) (first 25 lines):"
-                      Get-Content -LiteralPath $wxs.FullName -TotalCount 25 | ForEach-Object { Write-Host $_ }
-
-                      $wixDir = Split-Path -Parent $wxs.FullName
-                      $wixObj = Join-Path $wixDir 'main.wixobj'
-                      & 'C:\wix314\candle.exe' -nologo -arch arm64 -ext WixUIExtension -ext WixUtilExtension -out $wixObj $wxs.FullName
-                      if ($LASTEXITCODE -ne 0) {
-                          throw "candle.exe (arm64) failed with exit code $LASTEXITCODE"
-                      }
-
-                      $locArgs = @()
-                      Get-ChildItem -Path $wixDir -Filter '*.wxl' -File -ErrorAction SilentlyContinue | ForEach-Object {
-                          $locArgs += '-loc'
-                          $locArgs += $_.FullName
-                      }
-                      $msiOut = Join-Path (Resolve-Path $outDir).Path "orqis-studio_${version}_arm64_en-US.msi"
-                      & 'C:\wix314\light.exe' -nologo -ext WixUIExtension -ext WixUtilExtension -cultures:en-US @locArgs -b . -b $wixDir -out $msiOut $wixObj
-                      if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $msiOut)) {
-                          throw "light.exe (arm64) failed (exit code $LASTEXITCODE, msi exists: $(Test-Path -LiteralPath $msiOut))"
-                      }
-                      Write-Host "Built ARM64 MSI via direct WiX invocation: $msiOut"
-                  } else {
-                      Get-ChildItem -Path "$outDir\.cargo-packager\wix\*\main.wxs" -File -ErrorAction SilentlyContinue | ForEach-Object {
-                          Write-Host "Running diagnostic candle.exe on $($_.FullName)..."
-                          & 'C:\wix314\candle.exe' -arch $arch -o (Join-Path $env:RUNNER_TEMP 'wix-diag.wixobj') $_.FullName
-                      }
-                      throw "cargo packager (wix) failed after retry with exit code $wixExit"
-                  }
-              }
-          }
-
-          $zipStage = "dist-stage/Orqis-Studio-$version-windows-$arch"
-          New-Item -ItemType Directory -Force -Path $zipStage | Out-Null
-          Copy-Item "$relDir/orqis-studio.exe", "$relDir/orqis-image-worker.exe", 'LICENSE', 'NOTICE' -Destination $zipStage -Force
-          Copy-Item 'configs' -Destination "$zipStage/configs" -Recurse -Force
-          Copy-Item 'apps/browser-extension' -Destination "$zipStage/browser-extension" -Recurse -Force
-          Copy-Item 'runtime/onnxruntime' -Destination "$zipStage/runtime/onnxruntime" -Recurse -Force
-          Copy-Item 'runtime/sherpa/*' -Destination $zipStage -Force
-          Compress-Archive -Path $zipStage -DestinationPath "$outDir/Orqis-Studio-$version-windows-$arch.zip" -Force
-
-          # Rename NSIS/WiX outputs with explicit arch suffix if cargo-packager omitted arch
-          Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -in '.exe', '.msi' } | ForEach-Object {
-              if ($_.Name -notmatch "(?i)$arch|x64|arm64") {
-                  $newName = "$($_.BaseName)-$arch$($_.Extension)"
-                  Rename-Item -LiteralPath $_.FullName -NewName $newName -Force
-              }
-          }
-
-          $sums = @()
-          Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -in '.exe', '.msi', '.zip' } | Sort-Object Name | ForEach-Object {
-              $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-              $line = "$hash  $($_.Name)"
-              [IO.File]::WriteAllText("$($_.FullName).sha256", "$line`n")
-              $sums += $line
-          }
-          [IO.File]::WriteAllLines((Join-Path (Resolve-Path $outDir).Path 'SHA256SUMS.txt'), $sums)
-
       - name: Build Linux packages & checksums
         if: matrix.platform == 'linux'
         shell: bash
         run: |
           set -euo pipefail
-          TARGET="${{ matrix.target }}"
-          ARCH="${{ matrix.arch }}"
+          TARGET="${{ matrix.targets }}"
+          ARCH="x64"
+          if [[ "$TARGET" == aarch64-* ]]; then
+            ARCH="arm64"
+          fi
           REL_DIR="target/${TARGET}/release"
           OUT_DIR="dist-out"
           rm -rf "$OUT_DIR" dist-stage
@@ -471,7 +323,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TARGET="${{ matrix.target }}"
+          TARGET="${{ matrix.targets }}"
           REL_DIR="target/${TARGET}/release"
           OUT_DIR="dist-out"
           rm -rf "$OUT_DIR" dist-stage
@@ -502,7 +354,18 @@ jobs:
             done
           )
 
-      - name: Tier 3 verify Windows packages
+      - name: Tier 3 verify Unix packages
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")"
+          for f in dist-out/*.deb dist-out/*.rpm dist-out/*.AppImage dist-out/*.dmg dist-out/*.tar.gz; do
+            [ -f "$f" ] || continue
+            bash scripts/verify-package.sh --package "$f" --target "${{ matrix.targets }}" --version "$VERSION"
+          done
+
+      - name: Build & Tier 3 verify Windows packages (x64 & arm64)
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
@@ -513,32 +376,300 @@ jobs:
           } else {
               throw 'Failed to parse version from Cargo.toml'
           }
-          $staticFlag = '${{ matrix.static_only }}' -eq 'true'
-          Get-ChildItem -Path 'dist-out' -File | Where-Object { $_.Extension -in '.exe', '.msi', '.zip' } | ForEach-Object {
-              if ($staticFlag) {
-                  & pwsh -File scripts/verify-package.ps1 -Package $_.FullName -Target '${{ matrix.target }}' -ExpectedVersion $version -StaticOnly
+
+          $targets = @(
+              @{ Target = 'x86_64-pc-windows-msvc';  Arch = 'x64';   StaticOnly = $false; OutDir = 'dist-out-x64' },
+              @{ Target = 'aarch64-pc-windows-msvc'; Arch = 'arm64'; StaticOnly = $true;  OutDir = 'dist-out-arm64' }
+          )
+
+          foreach ($entry in $targets) {
+              $target = $entry.Target
+              $arch = $entry.Arch
+              $staticOnly = $entry.StaticOnly
+              $outDir = $entry.OutDir
+              $relDir = "target/$target/release"
+
+              Write-Host "=== Packaging & verifying Windows $arch ($target) ==="
+              Remove-Item -Recurse -Force 'target/release', 'runtime', 'dist-stage', $outDir -ErrorAction SilentlyContinue
+              New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+              $swappedArm64 = $false
+              if ($arch -eq 'arm64') {
+                  Remove-Item -Recurse -Force 'target/sherpa-onnx-prebuilt-x64' -ErrorAction SilentlyContinue
+                  if (Test-Path 'target/sherpa-onnx-prebuilt') {
+                      Move-Item -LiteralPath 'target/sherpa-onnx-prebuilt' -Destination 'target/sherpa-onnx-prebuilt-x64' -Force
+                  }
+                  $swappedArm64 = $true
+
+                  $hasArm64Prebuilt = (Test-Path 'target/sherpa-onnx-prebuilt-arm64') -and (
+                      Get-ChildItem -Path 'target/sherpa-onnx-prebuilt-arm64' -Recurse -Filter '*sherpa-onnx-c-api*' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                  )
+                  if ($hasArm64Prebuilt) {
+                      Move-Item -LiteralPath 'target/sherpa-onnx-prebuilt-arm64' -Destination 'target/sherpa-onnx-prebuilt' -Force
+                      New-Item -ItemType Directory -Force -Path $relDir | Out-Null
+                      Get-ChildItem -Path 'target/sherpa-onnx-prebuilt' -Recurse -Filter '*.dll' -File -ErrorAction SilentlyContinue | ForEach-Object {
+                          Copy-Item -LiteralPath $_.FullName -Destination $relDir -Force
+                      }
+                  } else {
+                      Remove-Item -Recurse -Force 'target/sherpa-onnx-prebuilt', 'target/sherpa-onnx-prebuilt-arm64' -ErrorAction SilentlyContinue
+                      Get-ChildItem -Path "target/$target/release" -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                          Get-ChildItem -Path $_.FullName -Filter '*sherpa-onnx-sys*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+                          Get-ChildItem -Path $_.FullName -Filter '*sherpa_onnx*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+                      }
+                  }
               } else {
-                  & pwsh -File scripts/verify-package.ps1 -Package $_.FullName -Target '${{ matrix.target }}' -ExpectedVersion $version
+                  if (Test-Path 'target/sherpa-onnx-prebuilt') {
+                      New-Item -ItemType Directory -Force -Path $relDir | Out-Null
+                      Get-ChildItem -Path 'target/sherpa-onnx-prebuilt' -Recurse -Filter '*.dll' -File -ErrorAction SilentlyContinue | ForEach-Object {
+                          Copy-Item -LiteralPath $_.FullName -Destination $relDir -Force
+                      }
+                  }
               }
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+              try {
+                  cargo build --release --target $target -p orqis-app --bin orqis-studio
+                  if ($LASTEXITCODE -ne 0) {
+                      throw "cargo build (orqis-studio, $target) failed with exit code $LASTEXITCODE"
+                  }
+                  cargo build --release --target $target -p orqis-image-worker --bin orqis-image-worker
+                  if ($LASTEXITCODE -ne 0) {
+                      throw "cargo build (orqis-image-worker, $target) failed with exit code $LASTEXITCODE"
+                  }
+
+                  $ortDir = 'runtime/onnxruntime'
+                  $sherpaDir = 'runtime/sherpa'
+                  Remove-Item -Recurse -Force $ortDir, $sherpaDir -ErrorAction SilentlyContinue
+                  New-Item -ItemType Directory -Force -Path $ortDir, $sherpaDir | Out-Null
+
+                  Get-ChildItem -Path $relDir -Filter '*sherpa-onnx*.dll' -File -ErrorAction SilentlyContinue | ForEach-Object {
+                      Copy-Item -LiteralPath $_.FullName -Destination $sherpaDir -Force
+                  }
+                  if (Test-Path 'target/sherpa-onnx-prebuilt') {
+                      Get-ChildItem -Path 'target/sherpa-onnx-prebuilt' -Recurse -Filter '*sherpa-onnx*.dll' -File | ForEach-Object {
+                          Copy-Item -LiteralPath $_.FullName -Destination $sherpaDir -Force
+                      }
+                      $sherpaOrt = Get-ChildItem -Path 'target/sherpa-onnx-prebuilt' -Recurse -Filter 'onnxruntime.dll' -File | Select-Object -First 1
+                      if ($sherpaOrt) {
+                          Copy-Item -LiteralPath $sherpaOrt.FullName -Destination $sherpaDir -Force
+                      }
+                  }
+                  if (-not (Get-ChildItem -Path $sherpaDir -Filter '*sherpa-onnx*.dll')) {
+                      throw "Failed to locate sherpa-onnx DLLs for staging ($target)"
+                  }
+
+                  $tmpPath = Join-Path $env:RUNNER_TEMP "ort-stage-$arch"
+                  Remove-Item -Recurse -Force $tmpPath -ErrorAction SilentlyContinue
+                  $tmp = New-Item -ItemType Directory -Force -Path $tmpPath
+                  $ortNupkg = Join-Path $tmp.FullName 'ort-dml.zip'
+                  Invoke-WebRequest -Uri 'https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime.DirectML/1.22.0' -OutFile $ortNupkg
+                  $ortExtract = Join-Path $tmp.FullName 'ort-dml'
+                  Expand-Archive -LiteralPath $ortNupkg -DestinationPath $ortExtract -Force
+
+                  $rid = if ($arch -eq 'arm64') { 'win-arm64' } else { 'win-x64' }
+                  $nativeDir = Join-Path $ortExtract "runtimes/$rid/native"
+                  if (Test-Path $nativeDir) {
+                      Copy-Item -Path (Join-Path $nativeDir '*.dll') -Destination $ortDir -Force
+                  } else {
+                      $ortZip = Join-Path $tmp.FullName "onnxruntime-$rid.zip"
+                      Invoke-WebRequest -Uri "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-$rid-1.22.0.zip" -OutFile $ortZip
+                      $ortZipOut = Join-Path $tmp.FullName 'ort-zip'
+                      Expand-Archive -LiteralPath $ortZip -DestinationPath $ortZipOut -Force
+                      Get-ChildItem -Path $ortZipOut -Recurse -Filter 'onnxruntime*.dll' -File | ForEach-Object {
+                          Copy-Item -LiteralPath $_.FullName -Destination $ortDir -Force
+                      }
+                  }
+
+                  if (-not (Test-Path (Join-Path $ortDir 'DirectML.dll'))) {
+                      $dmlNupkg = Join-Path $tmp.FullName 'dml.zip'
+                      Invoke-WebRequest -Uri 'https://www.nuget.org/api/v2/package/Microsoft.AI.DirectML/1.15.4' -OutFile $dmlNupkg
+                      $dmlOut = Join-Path $tmp.FullName 'dml'
+                      Expand-Archive -LiteralPath $dmlNupkg -DestinationPath $dmlOut -Force
+                      $dmlDll = Join-Path $dmlOut "runtimes/$rid/native/DirectML.dll"
+                      if (Test-Path $dmlDll) {
+                          Copy-Item -LiteralPath $dmlDll -Destination $ortDir -Force
+                      }
+                  }
+
+                  if (-not (Test-Path (Join-Path $ortDir 'onnxruntime.dll'))) {
+                      throw "onnxruntime.dll missing from $ortDir"
+                  }
+
+                  New-Item -ItemType Directory -Force -Path 'target/release' | Out-Null
+                  Copy-Item "$relDir/orqis-studio.exe", "$relDir/orqis-image-worker.exe" -Destination 'target/release' -Force
+                  Get-ChildItem -Path 'runtime/sherpa' -Filter '*.dll' -File -ErrorAction SilentlyContinue | ForEach-Object {
+                      Copy-Item -LiteralPath $_.FullName -Destination 'target/release' -Force
+                  }
+
+                  cargo packager --release --config Packager.toml --formats nsis --target $target --binaries-dir $relDir --out-dir $outDir
+                  if ($LASTEXITCODE -ne 0) {
+                      throw "cargo packager (nsis) failed with exit code $LASTEXITCODE"
+                  }
+
+                  cargo packager --release --config Packager.toml --formats wix --target $target --binaries-dir $relDir --out-dir $outDir
+                  if ($LASTEXITCODE -ne 0) {
+                      Write-Warning "cargo packager (wix) failed with exit code $LASTEXITCODE; refreshing WixTools caches with C:\wix314 and retrying..."
+                      foreach ($root in @(
+                          (Join-Path $env:USERPROFILE '.cache'),
+                          $env:LOCALAPPDATA
+                      )) {
+                          if ($root -and (Test-Path $root)) {
+                              $pkgCache = Join-Path $root '.cargo-packager'
+                              New-Item -ItemType Directory -Force -Path (Join-Path $pkgCache 'WixTools') | Out-Null
+                              Get-ChildItem -Path $pkgCache -Directory -Filter 'WixTools*' -ErrorAction SilentlyContinue | ForEach-Object {
+                                  Copy-Item -Path 'C:\wix314\*' -Destination $_.FullName -Recurse -Force
+                              }
+                          }
+                      }
+
+                      cargo packager --release --config Packager.toml --formats wix --target $target --binaries-dir $relDir --out-dir $outDir
+                      if ($LASTEXITCODE -ne 0) {
+                          $wixExit = $LASTEXITCODE
+                          $wxs = Get-ChildItem -Path "$outDir\.cargo-packager\wix\*\main.wxs" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                          if ($arch -eq 'arm64' -and $wxs) {
+                              Write-Warning "cargo packager (wix) failed for arm64 (exit code $wixExit); saving original $($wxs.FullName) and trying WiX v3.14 direct invocation..."
+                              $wxsOrig = Get-Content -LiteralPath $wxs.FullName -Raw
+                              $wixDir = Split-Path -Parent $wxs.FullName
+                              $wixObj = Join-Path $wixDir 'main.wixobj'
+                              $msiOut = Join-Path (Resolve-Path $outDir).Path "orqis-studio_${version}_arm64_en-US.msi"
+
+                              $v3Ok = $false
+                              $patchedWxs = $wxsOrig -replace '(\$\(sys\.BUILDARCH\)\s*=\s*("?)x64\2)', '($1 or $$(sys.BUILDARCH) = ${2}arm64${2})'
+                              if ($patchedWxs -cne $wxsOrig) {
+                                  [IO.File]::WriteAllText($wxs.FullName, $patchedWxs, [Text.UTF8Encoding]::new($false))
+                                  Write-Host "Patched $($wxs.FullName) (first 25 lines):"
+                                  Get-Content -LiteralPath $wxs.FullName -TotalCount 25 | ForEach-Object { Write-Host $_ }
+
+                                  & 'C:\wix314\candle.exe' -nologo -arch arm64 -ext WixUIExtension -ext WixUtilExtension -out $wixObj $wxs.FullName
+                                  $candleExit = $LASTEXITCODE
+                                  if ($candleExit -eq 0) {
+                                      $locArgs = @()
+                                      Get-ChildItem -Path $wixDir -Filter '*.wxl' -File -ErrorAction SilentlyContinue | ForEach-Object {
+                                          $locArgs += '-loc'
+                                          $locArgs += $_.FullName
+                                      }
+                                      Remove-Item -LiteralPath $msiOut -Force -ErrorAction SilentlyContinue
+                                      & 'C:\wix314\light.exe' -nologo -ext WixUIExtension -ext WixUtilExtension -cultures:en-US @locArgs -b . -b $wixDir -out $msiOut $wixObj
+                                      $lightExit = $LASTEXITCODE
+                                      if ($lightExit -eq 0 -and (Test-Path -LiteralPath $msiOut)) {
+                                          $v3Ok = $true
+                                          Write-Host "Built ARM64 MSI via WiX v3.14 direct invocation: $msiOut"
+                                      } else {
+                                          Write-Warning "WiX v3.14 light.exe failed (exit code $lightExit, msi exists: $(Test-Path -LiteralPath $msiOut))"
+                                      }
+                                  } else {
+                                      Write-Warning "WiX v3.14 candle.exe failed (exit code $candleExit)"
+                                  }
+                              } else {
+                                  Write-Warning "Failed to locate sys.BUILDARCH x64 check in $($wxs.FullName); falling back to WiX v5..."
+                              }
+
+                              if (-not $v3Ok) {
+                                  Write-Warning "Falling back to WiX v5 for ARM64 MSI..."
+
+                                  $dotnetTools = Join-Path $env:USERPROFILE '.dotnet\tools'
+                                  if ((Test-Path $dotnetTools) -and ($env:PATH -notlike "*$dotnetTools*")) {
+                                      $env:PATH = "$dotnetTools;$env:PATH"
+                                  }
+
+                                  $wxlFiles = @(Get-ChildItem -Path $wixDir -Filter '*.wxl' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+                                  & wix convert $wxs.FullName
+                                  if ($LASTEXITCODE -ne 0) {
+                                      throw "wix convert failed on $($wxs.FullName) with exit code $LASTEXITCODE"
+                                  }
+                                  foreach ($wxl in $wxlFiles) {
+                                      & wix convert $wxl
+                                      if ($LASTEXITCODE -ne 0) {
+                                          throw "wix convert failed on $wxl with exit code $LASTEXITCODE"
+                                      }
+                                  }
+
+                                  Remove-Item -LiteralPath $msiOut -Force -ErrorAction SilentlyContinue
+                                  & wix build -arch arm64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext -cultures:en-US -b . -b $wixDir -out $msiOut $wxs.FullName @wxlFiles
+                                  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $msiOut)) {
+                                      throw "WiX v5 build (arm64) failed (exit code $LASTEXITCODE, msi exists: $(Test-Path -LiteralPath $msiOut))"
+                                  }
+                                  Write-Host "Built ARM64 MSI via WiX v5 fallback: $msiOut"
+                              }
+                          } else {
+                              Get-ChildItem -Path "$outDir\.cargo-packager\wix\*\main.wxs" -File -ErrorAction SilentlyContinue | ForEach-Object {
+                                  Write-Host "Running diagnostic candle.exe on $($_.FullName)..."
+                                  & 'C:\wix314\candle.exe' -arch $arch -o (Join-Path $env:RUNNER_TEMP 'wix-diag.wixobj') $_.FullName
+                              }
+                              throw "cargo packager (wix) failed after retry with exit code $wixExit"
+                          }
+                      }
+                  }
+
+                  $zipStage = "dist-stage/Orqis-Studio-$version-windows-$arch"
+                  New-Item -ItemType Directory -Force -Path $zipStage | Out-Null
+                  Copy-Item "$relDir/orqis-studio.exe", "$relDir/orqis-image-worker.exe", 'LICENSE', 'NOTICE' -Destination $zipStage -Force
+                  Copy-Item 'configs' -Destination "$zipStage/configs" -Recurse -Force
+                  Copy-Item 'apps/browser-extension' -Destination "$zipStage/browser-extension" -Recurse -Force
+                  Copy-Item 'runtime/onnxruntime' -Destination "$zipStage/runtime/onnxruntime" -Recurse -Force
+                  Copy-Item 'runtime/sherpa/*' -Destination $zipStage -Force
+                  Compress-Archive -Path $zipStage -DestinationPath "$outDir/Orqis-Studio-$version-windows-$arch.zip" -Force
+
+                  Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -in '.exe', '.msi' } | ForEach-Object {
+                      if ($_.Name -notmatch "(?i)$arch|x64|arm64") {
+                          $newName = "$($_.BaseName)-$arch$($_.Extension)"
+                          Rename-Item -LiteralPath $_.FullName -NewName $newName -Force
+                      }
+                  }
+
+                  $sums = @()
+                  Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -in '.exe', '.msi', '.zip' } | Sort-Object Name | ForEach-Object {
+                      $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                      $line = "$hash  $($_.Name)"
+                      [IO.File]::WriteAllText("$($_.FullName).sha256", "$line`n")
+                      $sums += $line
+                  }
+                  [IO.File]::WriteAllLines((Join-Path (Resolve-Path $outDir).Path 'SHA256SUMS.txt'), $sums)
+
+                  Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -in '.exe', '.msi', '.zip' } | ForEach-Object {
+                      if ($staticOnly) {
+                          & pwsh -File scripts/verify-package.ps1 -Package $_.FullName -Target $target -ExpectedVersion $version -StaticOnly
+                      } else {
+                          & pwsh -File scripts/verify-package.ps1 -Package $_.FullName -Target $target -ExpectedVersion $version
+                      }
+                      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  }
+              } finally {
+                  if ($swappedArm64) {
+                      Remove-Item -Recurse -Force 'target/sherpa-onnx-prebuilt-arm64' -ErrorAction SilentlyContinue
+                      if (Test-Path 'target/sherpa-onnx-prebuilt') {
+                          Move-Item -LiteralPath 'target/sherpa-onnx-prebuilt' -Destination 'target/sherpa-onnx-prebuilt-arm64' -Force
+                      }
+                      if (Test-Path 'target/sherpa-onnx-prebuilt-x64') {
+                          Move-Item -LiteralPath 'target/sherpa-onnx-prebuilt-x64' -Destination 'target/sherpa-onnx-prebuilt' -Force
+                      }
+                  }
+              }
           }
 
-      - name: Tier 3 verify Unix packages
+      - name: Upload Unix target packages
         if: matrix.platform != 'windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")"
-          for f in dist-out/*.deb dist-out/*.rpm dist-out/*.AppImage dist-out/*.dmg dist-out/*.tar.gz; do
-            [ -f "$f" ] || continue
-            bash scripts/verify-package.sh --package "$f" --target "${{ matrix.target }}" --version "$VERSION"
-          done
-
-      - name: Upload target packages
         uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.target }}
+          name: dist-${{ matrix.targets }}
           path: dist-out/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows x64 target packages
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-x86_64-pc-windows-msvc
+          path: dist-out-x64/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows ARM64 target packages
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-aarch64-pc-windows-msvc
+          path: dist-out-arm64/*
           if-no-files-found: error
           retention-days: 14
 
