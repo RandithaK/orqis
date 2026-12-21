@@ -49,7 +49,7 @@ jobs:
             arch: arm64
             static_only: false
           - target: aarch64-apple-darwin
-            os: macos-15
+            os: macos-latest
             platform: macos
             arch: arm64
             static_only: false
@@ -314,11 +314,44 @@ jobs:
               cargo packager --release --config Packager.toml --formats wix --target $target --binaries-dir $relDir --out-dir $outDir
               if ($LASTEXITCODE -ne 0) {
                   $wixExit = $LASTEXITCODE
-                  Get-ChildItem -Path "$outDir\.cargo-packager\wix\*\main.wxs" -File -ErrorAction SilentlyContinue | ForEach-Object {
-                      Write-Host "Running diagnostic candle.exe on $($_.FullName)..."
-                      & 'C:\wix314\candle.exe' -arch $arch -o (Join-Path $env:RUNNER_TEMP 'wix-diag.wixobj') $_.FullName
+                  $wxs = Get-ChildItem -Path "$outDir\.cargo-packager\wix\*\main.wxs" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                  if ($arch -eq 'arm64' -and $wxs) {
+                      Write-Warning "cargo packager (wix) failed for arm64 (exit code $wixExit); patching $($wxs.FullName) and invoking WiX v3.14 directly..."
+                      $wxsText = Get-Content -LiteralPath $wxs.FullName -Raw
+                      $patchedWxs = $wxsText -replace '(\$\(sys\.BUILDARCH\)\s*=\s*("?)x64\2)', '($1 or $$(sys.BUILDARCH) = ${2}arm64${2})'
+                      if ($patchedWxs -ceq $wxsText) {
+                          throw "Failed to locate sys.BUILDARCH x64 check in $($wxs.FullName)"
+                      }
+                      [IO.File]::WriteAllText($wxs.FullName, $patchedWxs, [Text.UTF8Encoding]::new($false))
+
+                      Write-Host "Patched $($wxs.FullName) (first 25 lines):"
+                      Get-Content -LiteralPath $wxs.FullName -TotalCount 25 | ForEach-Object { Write-Host $_ }
+
+                      $wixDir = Split-Path -Parent $wxs.FullName
+                      $wixObj = Join-Path $wixDir 'main.wixobj'
+                      & 'C:\wix314\candle.exe' -nologo -arch arm64 -ext WixUIExtension -ext WixUtilExtension -out $wixObj $wxs.FullName
+                      if ($LASTEXITCODE -ne 0) {
+                          throw "candle.exe (arm64) failed with exit code $LASTEXITCODE"
+                      }
+
+                      $locArgs = @()
+                      Get-ChildItem -Path $wixDir -Filter '*.wxl' -File -ErrorAction SilentlyContinue | ForEach-Object {
+                          $locArgs += '-loc'
+                          $locArgs += $_.FullName
+                      }
+                      $msiOut = Join-Path (Resolve-Path $outDir).Path "orqis-studio_${version}_arm64_en-US.msi"
+                      & 'C:\wix314\light.exe' -nologo -ext WixUIExtension -ext WixUtilExtension -cultures:en-US @locArgs -b . -b $wixDir -out $msiOut $wixObj
+                      if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $msiOut)) {
+                          throw "light.exe (arm64) failed (exit code $LASTEXITCODE, msi exists: $(Test-Path -LiteralPath $msiOut))"
+                      }
+                      Write-Host "Built ARM64 MSI via direct WiX invocation: $msiOut"
+                  } else {
+                      Get-ChildItem -Path "$outDir\.cargo-packager\wix\*\main.wxs" -File -ErrorAction SilentlyContinue | ForEach-Object {
+                          Write-Host "Running diagnostic candle.exe on $($_.FullName)..."
+                          & 'C:\wix314\candle.exe' -arch $arch -o (Join-Path $env:RUNNER_TEMP 'wix-diag.wixobj') $_.FullName
+                      }
+                      throw "cargo packager (wix) failed after retry with exit code $wixExit"
                   }
-                  throw "cargo packager (wix) failed after retry with exit code $wixExit"
               }
           }
 
