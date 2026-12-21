@@ -140,10 +140,46 @@ mkdir -p "$UNPACK_DIR"
 
 cleanup() {
   local rc=$?
-  if [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null; then
+  if [[ "$OS_NAME" == "Linux" ]]; then
+    if [[ -n "$APP_PID" ]]; then
+      kill -TERM -- "-$APP_PID" 2>/dev/null || true
+      kill -TERM "$APP_PID" 2>/dev/null || true
+      pkill -TERM -P "$APP_PID" 2>/dev/null || true
+    fi
+    pkill -TERM -f "$WORK_DIR" 2>/dev/null || true
+    if [[ -n "$APP_PID" ]] && { kill -0 "$APP_PID" 2>/dev/null || kill -0 -- "-$APP_PID" 2>/dev/null || [[ -n "$(pgrep -f "$WORK_DIR" || true)" ]]; }; then
+      for _ in $(seq 1 20); do
+        if ! kill -0 "$APP_PID" 2>/dev/null && ! kill -0 -- "-$APP_PID" 2>/dev/null && [[ -z "$(pgrep -f "$WORK_DIR" || true)" ]]; then
+          break
+        fi
+        sleep 0.5
+      done
+      if kill -0 "$APP_PID" 2>/dev/null || kill -0 -- "-$APP_PID" 2>/dev/null || [[ -n "$(pgrep -f "$WORK_DIR" || true)" ]]; then
+        kill -KILL -- "-$APP_PID" 2>/dev/null || true
+        kill -KILL "$APP_PID" 2>/dev/null || true
+        pkill -KILL -P "$APP_PID" 2>/dev/null || true
+        pkill -KILL -f "$WORK_DIR" 2>/dev/null || true
+        sleep 0.5
+      fi
+      wait "$APP_PID" 2>/dev/null || true
+    elif [[ -n "$(pgrep -f "$WORK_DIR" || true)" ]]; then
+      sleep 0.5
+      pkill -KILL -f "$WORK_DIR" 2>/dev/null || true
+      sleep 0.5
+    fi
+  elif [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null; then
     kill -TERM "$APP_PID" 2>/dev/null || true
-    sleep 1
-    kill -KILL "$APP_PID" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      if ! kill -0 "$APP_PID" 2>/dev/null; then
+        break
+      fi
+      sleep 0.5
+    done
+    if kill -0 "$APP_PID" 2>/dev/null; then
+      kill -KILL "$APP_PID" 2>/dev/null || true
+      sleep 0.5
+    fi
+    wait "$APP_PID" 2>/dev/null || true
   fi
   if [[ -n "$DMG_MNT" ]] && [[ "$OS_NAME" == "Darwin" ]]; then
     hdiutil detach "$DMG_MNT" -force >/dev/null 2>&1 || true
@@ -182,7 +218,7 @@ case "$PKG_NAME" in
     PKG_KIND="dmg"
     DMG_MNT="$WORK_DIR/dmg-mount"
     mkdir -p "$DMG_MNT"
-    hdiutil attach -nobrowse -readonly -mountpoint "$DMG_MNT" "$PKG_ABS" >/dev/null
+    (yes || true) | PAGER=cat hdiutil attach -nobrowse -readonly -mountpoint "$DMG_MNT" "$PKG_ABS" >/dev/null
     APP_BUNDLE="$(find "$DMG_MNT" -maxdepth 2 -name '*.app' -print -quit)"
     if [[ -z "$APP_BUNDLE" ]]; then
       echo "Error: no .app bundle found inside $PKG_NAME" >&2
@@ -308,10 +344,18 @@ if [[ "$OS_NAME" == "Linux" ]]; then
     LAUNCH_CMD=("$STUDIO_BIN")
   fi
 
-  if command -v xvfb-run >/dev/null 2>&1; then
-    (cd "$CWD_DIR" && xvfb-run -a -s "-screen 0 1280x800x24" "${LAUNCH_CMD[@]}") >"$LOG_FILE" 2>&1 &
+  if command -v setsid >/dev/null 2>&1; then
+    if command -v xvfb-run >/dev/null 2>&1; then
+      setsid bash -c 'cd "$1" && shift && exec xvfb-run -a -s "-screen 0 1280x800x24" "$@"' _ "$CWD_DIR" "${LAUNCH_CMD[@]}" >"$LOG_FILE" 2>&1 &
+    else
+      setsid bash -c 'cd "$1" && shift && exec "$@"' _ "$CWD_DIR" "${LAUNCH_CMD[@]}" >"$LOG_FILE" 2>&1 &
+    fi
   else
-    (cd "$CWD_DIR" && "${LAUNCH_CMD[@]}") >"$LOG_FILE" 2>&1 &
+    if command -v xvfb-run >/dev/null 2>&1; then
+      (cd "$CWD_DIR" && exec xvfb-run -a -s "-screen 0 1280x800x24" "${LAUNCH_CMD[@]}") >"$LOG_FILE" 2>&1 &
+    else
+      (cd "$CWD_DIR" && exec "${LAUNCH_CMD[@]}") >"$LOG_FILE" 2>&1 &
+    fi
   fi
   APP_PID=$!
 else
@@ -357,22 +401,43 @@ if ! kill -0 "$APP_PID" 2>/dev/null; then
 fi
 
 # Clean termination: signal process and wait
-kill -TERM "$APP_PID" 2>/dev/null || true
 if [[ "$OS_NAME" == "Linux" ]]; then
+  kill -TERM -- "-$APP_PID" 2>/dev/null || true
+  kill -TERM "$APP_PID" 2>/dev/null || true
   pkill -TERM -P "$APP_PID" 2>/dev/null || true
+  pkill -TERM -f "$WORK_DIR" 2>/dev/null || true
+else
+  kill -TERM "$APP_PID" 2>/dev/null || true
 fi
 
 for _ in $(seq 1 20); do
-  if ! kill -0 "$APP_PID" 2>/dev/null; then
-    break
+  if [[ "$OS_NAME" == "Linux" ]]; then
+    if ! kill -0 "$APP_PID" 2>/dev/null && ! kill -0 -- "-$APP_PID" 2>/dev/null && [[ -z "$(pgrep -f "$WORK_DIR" || true)" ]]; then
+      break
+    fi
+  else
+    if ! kill -0 "$APP_PID" 2>/dev/null; then
+      break
+    fi
   fi
   sleep 0.5
 done
 
-if kill -0 "$APP_PID" 2>/dev/null; then
-  echo "[verify] Process did not exit on SIGTERM; sending SIGKILL"
-  pkill -KILL -P "$APP_PID" 2>/dev/null || true
-  kill -KILL "$APP_PID" 2>/dev/null || true
+if [[ "$OS_NAME" == "Linux" ]]; then
+  if kill -0 "$APP_PID" 2>/dev/null || kill -0 -- "-$APP_PID" 2>/dev/null || [[ -n "$(pgrep -f "$WORK_DIR" || true)" ]]; then
+    echo "[verify] Process did not exit on SIGTERM; sending SIGKILL"
+    kill -KILL -- "-$APP_PID" 2>/dev/null || true
+    kill -KILL "$APP_PID" 2>/dev/null || true
+    pkill -KILL -P "$APP_PID" 2>/dev/null || true
+    pkill -KILL -f "$WORK_DIR" 2>/dev/null || true
+    sleep 0.5
+  fi
+else
+  if kill -0 "$APP_PID" 2>/dev/null; then
+    echo "[verify] Process did not exit on SIGTERM; sending SIGKILL"
+    kill -KILL "$APP_PID" 2>/dev/null || true
+    sleep 0.5
+  fi
 fi
 wait "$APP_PID" 2>/dev/null || true
 APP_PID=""

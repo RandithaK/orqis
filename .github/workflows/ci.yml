@@ -145,21 +145,37 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
             choco install nsis -y
           }
-          if (-not (Get-Command candle -ErrorAction SilentlyContinue) -and -not (Get-Command wix -ErrorAction SilentlyContinue)) {
-            choco install wixtoolset -y
-          }
           foreach ($dir in @(
             'C:\Program Files (x86)\NSIS',
-            'C:\Program Files\NSIS',
-            'C:\Program Files (x86)\WiX Toolset v3.11\bin',
-            'C:\Program Files (x86)\WiX Toolset v3.14\bin',
-            'C:\Program Files\WiX Toolset v3.11\bin',
-            'C:\Program Files\WiX Toolset v3.14\bin'
+            'C:\Program Files\NSIS'
           )) {
             if (Test-Path $dir) { $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+          }
+
+          $wixDir = 'C:\wix314'
+          if (-not (Test-Path (Join-Path $wixDir 'candle.exe'))) {
+            $wixZip = Join-Path $env:RUNNER_TEMP 'wix314-binaries.zip'
+            Invoke-WebRequest -Uri 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -OutFile $wixZip
+            New-Item -ItemType Directory -Force -Path $wixDir | Out-Null
+            Expand-Archive -LiteralPath $wixZip -DestinationPath $wixDir -Force
+          }
+          if (-not (Test-Path (Join-Path $wixDir 'candle.exe'))) {
+            throw "candle.exe missing from $wixDir"
+          }
+          $wixDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "WIX=$wixDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          foreach ($cacheBase in @(
+            (Join-Path $env:USERPROFILE '.cache\.cargo-packager'),
+            (Join-Path $env:LOCALAPPDATA '.cargo-packager')
+          )) {
+            $wixToolsDir = Join-Path $cacheBase 'WixTools'
+            New-Item -ItemType Directory -Force -Path $wixToolsDir | Out-Null
+            Copy-Item -Path (Join-Path $wixDir '*') -Destination $wixToolsDir -Recurse -Force
           }
 
       - uses: dtolnay/rust-toolchain@stable
@@ -349,7 +365,37 @@ jobs:
               Copy-Item -LiteralPath $_.FullName -Destination 'target/release' -Force
           }
 
-          cargo packager --release --config Packager.toml --formats nsis,wix --target $target --binaries-dir $relDir --out-dir $outDir
+          cargo packager --release --config Packager.toml --formats nsis --target $target --binaries-dir $relDir --out-dir $outDir
+          if ($LASTEXITCODE -ne 0) {
+              throw "cargo packager (nsis) failed with exit code $LASTEXITCODE"
+          }
+
+          cargo packager --release --config Packager.toml --formats wix --target $target --binaries-dir $relDir --out-dir $outDir
+          if ($LASTEXITCODE -ne 0) {
+              Write-Warning "cargo packager (wix) failed with exit code $LASTEXITCODE; refreshing WixTools caches with C:\wix314 and retrying..."
+              foreach ($root in @(
+                  (Join-Path $env:USERPROFILE '.cache'),
+                  $env:LOCALAPPDATA
+              )) {
+                  if ($root -and (Test-Path $root)) {
+                      $pkgCache = Join-Path $root '.cargo-packager'
+                      New-Item -ItemType Directory -Force -Path (Join-Path $pkgCache 'WixTools') | Out-Null
+                      Get-ChildItem -Path $pkgCache -Directory -Filter 'WixTools*' -ErrorAction SilentlyContinue | ForEach-Object {
+                          Copy-Item -Path 'C:\wix314\*' -Destination $_.FullName -Recurse -Force
+                      }
+                  }
+              }
+
+              cargo packager --release --config Packager.toml --formats wix --target $target --binaries-dir $relDir --out-dir $outDir
+              if ($LASTEXITCODE -ne 0) {
+                  $wixExit = $LASTEXITCODE
+                  Get-ChildItem -Path "$outDir\.cargo-packager\wix\*\main.wxs" -File -ErrorAction SilentlyContinue | ForEach-Object {
+                      Write-Host "Running diagnostic candle.exe on $($_.FullName)..."
+                      & 'C:\wix314\candle.exe' -arch $arch -o (Join-Path $env:RUNNER_TEMP 'wix-diag.wixobj') $_.FullName
+                  }
+                  throw "cargo packager (wix) failed after retry with exit code $wixExit"
+              }
+          }
 
           $zipStage = "dist-stage/Orqis-Studio-$version-windows-$arch"
           New-Item -ItemType Directory -Force -Path $zipStage | Out-Null
@@ -397,7 +443,12 @@ jobs:
           export APPIMAGE_EXTRACT_AND_RUN=1
           export NO_STRIP=1
           export LD_LIBRARY_PATH="${PWD}/target/release:${PWD}/${REL_DIR}:${PWD}/runtime/sherpa:${LD_LIBRARY_PATH:-}"
-          cargo packager --release --config Packager.toml --formats deb,appimage --target "$TARGET" --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
+          cargo packager --release --config Packager.toml --formats deb --target "$TARGET" --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
+          chmod -R a+rX "${HOME}/.cache/.cargo-packager" 2>/dev/null || true
+          if ! cargo packager --release --config Packager.toml --formats appimage --target "$TARGET" --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"; then
+            chmod -R a+rX "${HOME}/.cache/.cargo-packager" "$OUT_DIR/.cargo-packager" 2>/dev/null || true
+            cargo packager --release --config Packager.toml --formats appimage --target "$TARGET" --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
+          fi
 
           RPM_ARCH="amd64"
           if [ "$ARCH" = "arm64" ]; then
