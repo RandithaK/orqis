@@ -304,6 +304,7 @@ mod tests {
     fn studio_app_instantiates_and_renders_all_14_pages_banner_and_approval_dialog(
         cx: &mut TestAppContext,
     ) {
+        cx.background_executor.allow_parking();
         let stores = cx.update(make_test_stores);
         let (_view, visual_cx) = cx.add_window_view(|_, cx| StudioApp::new(stores.clone(), cx));
 
@@ -452,6 +453,7 @@ mod tests {
 
     #[gpui::test]
     fn sidebar_and_titlebar_helpers_match_contract(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
         assert_eq!(
             engine_status_copy(ConnectionStatus::Connecting, None)
                 .0

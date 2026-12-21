@@ -1235,6 +1235,7 @@ mod tests {
 
     #[gpui::test]
     fn settings_view_renders_all_sections_and_switches_theme(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
         let tmp = std::env::temp_dir().join("orqis-settings-view-test-prefs.json");
         std::env::set_var("ORQIS_UI_PREFS_PATH", &tmp);
 
