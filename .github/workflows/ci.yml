@@ -17,7 +17,6 @@ jobs:
     name: CI / ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    if: matrix.run_checks || github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch'
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       DO_PACKAGE: ${{ github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch' }}
@@ -32,13 +31,6 @@ jobs:
             rust_targets: x86_64-unknown-linux-gnu
             run_checks: true
             run_fmt: true
-          - name: Linux ARM64
-            os: ubuntu-24.04-arm
-            platform: linux
-            targets: aarch64-unknown-linux-gnu
-            rust_targets: aarch64-unknown-linux-gnu
-            run_checks: false
-            run_fmt: false
           - name: Windows
             os: windows-latest
             platform: windows
@@ -723,5 +715,202 @@ jobs:
         with:
           name: dist-aarch64-pc-windows-msvc
           path: dist-out-arm64/*
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-arm64:
+    name: CI / Linux ARM64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    if: github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GPUI & packaging dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake pkg-config \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libxcb1-dev \
+            libvulkan-dev mesa-vulkan-drivers xvfb \
+            libfontconfig1-dev libasound2-dev libssl-dev \
+            patchelf desktop-file-utils rpm cpio squashfs-tools file curl
+          sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-Linux ARM64
+
+      - name: Cache sherpa-onnx prebuilt libs
+        uses: actions/cache@v4
+        with:
+          path: target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-v2.0.4-${{ runner.os }}-${{ runner.arch }}-v2
+
+      - name: Ensure sherpa-onnx prebuilt libs match Cargo fingerprint
+        shell: bash
+        run: |
+          if [ ! -d target/sherpa-onnx-prebuilt ] || [ -z "$(find target/sherpa-onnx-prebuilt -type f -name '*sherpa-onnx-c-api*' 2>/dev/null)" ]; then
+            echo "sherpa-onnx-prebuilt missing or incomplete; resetting prebuilt dir and sherpa-onnx-sys cache"
+            rm -rf target/sherpa-onnx-prebuilt \
+              target/*/build/sherpa-onnx-sys* target/*/.fingerprint/sherpa-onnx-sys* target/*/deps/*sherpa_onnx* \
+              target/*/*/build/sherpa-onnx-sys* target/*/*/.fingerprint/sherpa-onnx-sys* target/*/*/deps/*sherpa_onnx*
+          fi
+
+      - name: Install cargo-packager
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager
+
+      - name: Install nfpm (Linux RPM)
+        shell: bash
+        run: |
+          ARCH_TAG="x86_64"
+          if [ "$(uname -m)" = "aarch64" ] || [ "$(uname -m)" = "arm64" ]; then
+            ARCH_TAG="arm64"
+          fi
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_${ARCH_TAG}.tar.gz" | sudo tar -xz -C /usr/local/bin nfpm
+          nfpm --version
+
+      - name: Build Linux ARM64 release binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="aarch64-unknown-linux-gnu"
+          if [ -d target/sherpa-onnx-prebuilt ]; then
+            mkdir -p "target/${TARGET}/release"
+            find target/sherpa-onnx-prebuilt \( -type f -o -type l \) \( -name '*.so*' -o -name '*.dylib' \) -exec cp -RPf {} "target/${TARGET}/release/" \; 2>/dev/null || true
+          fi
+          cargo build --release --target "$TARGET" -p orqis-app --bin orqis-studio
+          cargo build --release --target "$TARGET" -p orqis-image-worker --bin orqis-image-worker
+
+      - name: Stage Linux ARM64 runtime libraries (ORT + sherpa-onnx)
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="aarch64-unknown-linux-gnu"
+          REL_DIR="target/${TARGET}/release"
+          rm -rf runtime/onnxruntime runtime/sherpa /tmp/ort.tgz /tmp/ort-unpack
+          mkdir -p runtime/onnxruntime runtime/sherpa
+
+          find "$REL_DIR" -maxdepth 1 \( -type f -o -type l \) -name '*sherpa-onnx*.so*' -exec cp -RPf {} runtime/sherpa/ \;
+          if [ -d target/sherpa-onnx-prebuilt ]; then
+            find target/sherpa-onnx-prebuilt \( -type f -o -type l \) -name '*sherpa-onnx*.so*' -exec cp -RPf {} runtime/sherpa/ \;
+            find target/sherpa-onnx-prebuilt \( -type f -o -type l \) -name 'libonnxruntime*.so*' -exec cp -RPf {} runtime/sherpa/ \;
+          fi
+          test -n "$(find runtime/sherpa -name '*sherpa-onnx*.so*' -print -quit)"
+
+          ORT_TGZ="onnxruntime-linux-aarch64-1.22.0.tgz"
+          curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/${ORT_TGZ}" -o /tmp/ort.tgz
+          mkdir -p /tmp/ort-unpack
+          tar -xzf /tmp/ort.tgz -C /tmp/ort-unpack
+          find /tmp/ort-unpack -path '*/lib/libonnxruntime.so*' \( -type f -o -type l \) -exec cp -RPf {} runtime/onnxruntime/ \;
+          if [ ! -e runtime/onnxruntime/libonnxruntime.so ]; then
+            REAL_SO="$(find runtime/onnxruntime -name 'libonnxruntime.so.*' -type f | head -n1)"
+            ln -sf "$(basename "$REAL_SO")" runtime/onnxruntime/libonnxruntime.so
+          fi
+
+      - name: Build Linux ARM64 packages & checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="aarch64-unknown-linux-gnu"
+          ARCH="arm64"
+          REL_DIR="target/${TARGET}/release"
+          OUT_DIR="dist-out"
+          rm -rf "$OUT_DIR" dist-stage
+          mkdir -p "$OUT_DIR"
+
+          VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")"
+
+          mkdir -p target/release
+          cp -Pf "${REL_DIR}/orqis-studio" "${REL_DIR}/orqis-image-worker" target/release/
+          cp -RPf runtime/sherpa/* target/release/ 2>/dev/null || true
+
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export NO_STRIP=1
+          export LD_LIBRARY_PATH="${PWD}/target/release:${PWD}/${REL_DIR}:${PWD}/runtime/sherpa:${LD_LIBRARY_PATH:-}"
+          cargo packager --release --config Packager.toml --formats deb --target "$TARGET" --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
+          chmod -R a+rX "${HOME}/.cache/.cargo-packager" 2>/dev/null || true
+          if ! cargo packager --release --config Packager.toml --formats appimage --target "$TARGET" --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"; then
+            chmod -R a+rX "${HOME}/.cache/.cargo-packager" "$OUT_DIR/.cargo-packager" 2>/dev/null || true
+            cargo packager --release --config Packager.toml --formats appimage --target "$TARGET" --binaries-dir "$REL_DIR" --out-dir "$OUT_DIR"
+          fi
+
+          cat >/tmp/nfpm.yaml <<EOF
+          name: "orqis-studio"
+          arch: "arm64"
+          platform: "linux"
+          version: "${VERSION}"
+          release: "1"
+          maintainer: "Orqis Contributors"
+          description: "Local-first AI studio with chat, autonomous multi-agent workflows, image generation, and voice/vision desktop assistant."
+          license: "Apache-2.0"
+          contents:
+            - src: ${REL_DIR}/orqis-studio
+              dst: /usr/bin/orqis-studio
+              file_info:
+                mode: 0755
+            - src: ${REL_DIR}/orqis-image-worker
+              dst: /usr/bin/orqis-image-worker
+              file_info:
+                mode: 0755
+            - src: configs/
+              dst: /usr/lib/orqis-studio/configs
+            - src: apps/browser-extension/
+              dst: /usr/lib/orqis-studio/browser-extension
+            - src: runtime/onnxruntime/
+              dst: /usr/lib/orqis-studio/runtime/onnxruntime
+            - src: runtime/sherpa/
+              dst: /usr/lib/orqis-studio
+            - src: LICENSE
+              dst: /usr/share/doc/orqis-studio/LICENSE
+            - src: NOTICE
+              dst: /usr/share/doc/orqis-studio/NOTICE
+            - src: assets/brand/icon.png
+              dst: /usr/share/icons/hicolor/512x512/apps/orqis-studio.png
+          EOF
+          nfpm pkg --config /tmp/nfpm.yaml --packager rpm --target "$OUT_DIR/"
+
+          TAR_STAGE="dist-stage/Orqis-Studio-${VERSION}-linux-${ARCH}"
+          mkdir -p "$TAR_STAGE/runtime"
+          cp -P "$REL_DIR/orqis-studio" "$REL_DIR/orqis-image-worker" LICENSE NOTICE "$TAR_STAGE/"
+          cp -R configs "$TAR_STAGE/configs"
+          cp -R apps/browser-extension "$TAR_STAGE/browser-extension"
+          cp -RP runtime/onnxruntime "$TAR_STAGE/runtime/onnxruntime"
+          cp -RP runtime/sherpa/* "$TAR_STAGE/"
+          tar -C dist-stage -czf "${OUT_DIR}/Orqis-Studio-${VERSION}-linux-${ARCH}.tar.gz" "Orqis-Studio-${VERSION}-linux-${ARCH}"
+
+          (
+            cd "$OUT_DIR"
+            : > SHA256SUMS.txt
+            for f in *.deb *.rpm *.AppImage *.tar.gz; do
+              [ -f "$f" ] || continue
+              sha256sum "$f" | tee "${f}.sha256" >> SHA256SUMS.txt
+            done
+          )
+
+      - name: Tier 3 verify Linux ARM64 packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")"
+          for f in dist-out/*.deb dist-out/*.rpm dist-out/*.AppImage dist-out/*.tar.gz; do
+            [ -f "$f" ] || continue
+            bash scripts/verify-package.sh --package "$f" --target "aarch64-unknown-linux-gnu" --version "$VERSION"
+          done
+
+      - name: Upload Linux ARM64 packaged artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-aarch64-unknown-linux-gnu
+          path: dist-out/*
           if-no-files-found: error
           retention-days: 14
