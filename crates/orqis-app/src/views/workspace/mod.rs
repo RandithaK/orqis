@@ -1633,6 +1633,7 @@ mod tests {
     use crate::stores::{live_runs, NoopHostBridge};
 
     fn isolated_stores(cx: &mut TestAppContext) -> AppStores {
+        cx.background_executor.allow_parking();
         let tmp = std::env::temp_dir().join(format!(
             "orqis-workspace-test-{}.json",
             std::time::SystemTime::now()

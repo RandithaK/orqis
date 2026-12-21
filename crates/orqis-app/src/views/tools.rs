@@ -1330,6 +1330,7 @@ mod tests {
 
     #[gpui::test]
     fn tools_view_renders_all_tabs_with_populated_store(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
         let tmp = std::env::temp_dir().join("orqis-tools-view-test-prefs.json");
         std::env::set_var("ORQIS_UI_PREFS_PATH", &tmp);
 

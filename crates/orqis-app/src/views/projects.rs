@@ -2530,6 +2530,7 @@ mod tests {
 
     #[gpui::test]
     fn projects_view_renders_and_toggles_state(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
         let tmp = std::env::temp_dir().join(format!(
             "orqis-projects-view-test-{}.json",
             SystemTime::now()

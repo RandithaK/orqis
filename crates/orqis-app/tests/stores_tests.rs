@@ -81,6 +81,7 @@ fn sample_step(id: &str, status: StepStatus) -> WorkflowStep {
 }
 
 fn init_isolated_stores(cx: &mut TestAppContext) -> AppStores {
+    cx.background_executor.allow_parking();
     let tmp = std::env::temp_dir().join(format!(
         "orqis-app-test-prefs-{}.json",
         std::time::SystemTime::now()
