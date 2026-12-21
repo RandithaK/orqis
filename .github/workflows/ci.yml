@@ -578,9 +578,80 @@ jobs:
                               $wixObj = Join-Path $wixDir 'main.wixobj'
                               $msiOut = Join-Path (Resolve-Path $outDir).Path "orqis-studio_${version}_arm64_en-US.msi"
 
+                              $wxlSearchRoots = @("$outDir\.cargo-packager", 'dist-out-x64\.cargo-packager') | Where-Object { Test-Path $_ }
+                              $discoveredWxl = @()
+                              if ($wxlSearchRoots.Count -gt 0) {
+                                  $discoveredWxl = @(
+                                      Get-ChildItem -Path $wxlSearchRoots -Recurse -Filter '*.wxl' -File -ErrorAction SilentlyContinue |
+                                      Select-Object -ExpandProperty FullName -Unique
+                                  )
+                              }
+
+                              $wxlFiles = @()
+                              $definedLocIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+                              $seenCultureIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+                              foreach ($wxlPath in $discoveredWxl) {
+                                  $wxlRaw = Get-Content -LiteralPath $wxlPath -Raw -ErrorAction SilentlyContinue
+                                  $culture = ''
+                                  if ($wxlRaw -and $wxlRaw -match 'Culture\s*=\s*["'']([^"'']+)["'']') {
+                                      $culture = $Matches[1]
+                                  }
+                                  $idsInFile = @()
+                                  if ($wxlRaw) {
+                                      foreach ($m in [regex]::Matches($wxlRaw, '<String\b[^>]*\bId\s*=\s*["'']([A-Za-z0-9_]+)["'']')) {
+                                          $idsInFile += $m.Groups[1].Value
+                                      }
+                                  }
+                                  $addsNew = ($idsInFile.Count -eq 0)
+                                  foreach ($id in $idsInFile) {
+                                      if ($seenCultureIds.Add("${culture}:${id}")) {
+                                          $addsNew = $true
+                                      }
+                                      if (-not $culture -or $culture -ieq 'en-US') {
+                                          [void]$definedLocIds.Add($id)
+                                      }
+                                  }
+                                  if ($addsNew) {
+                                      $wxlFiles += $wxlPath
+                                  }
+                              }
+
+                              $neededLocIds = [System.Collections.Generic.List[string]]::new()
+                              $seenNeeded = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+                              foreach ($m in [regex]::Matches($wxsOrig, '!\(loc\.([A-Za-z0-9_]+)\)')) {
+                                  $id = $m.Groups[1].Value
+                                  if ($seenNeeded.Add($id)) {
+                                      $neededLocIds.Add($id)
+                                  }
+                              }
+
+                              $missingLocIds = @($neededLocIds | Where-Object { -not $definedLocIds.Contains($_) })
+                              if ($missingLocIds.Count -gt 0 -or $wxlFiles.Count -eq 0) {
+                                  $locDefaults = @{
+                                      'CargoPackagerCodepage' = '1252'
+                                      'CargoPackagerLanguage' = '1033'
+                                      'LaunchApp'             = 'Launch Orqis Studio'
+                                      'InstallAppFeature'     = 'Orqis Studio'
+                                      'PathEnvVarFeature'     = 'Add to PATH'
+                                  }
+                                  $fallbackWxl = Join-Path $wixDir 'fallback-en-US.wxl'
+                                  $sb = [System.Text.StringBuilder]::new()
+                                  [void]$sb.Append('<?xml version="1.0" encoding="utf-8"?><WixLocalization Culture="en-US" xmlns="http://schemas.microsoft.com/wix/2006/localization">')
+                                  foreach ($id in $missingLocIds) {
+                                      $val = if ($locDefaults.ContainsKey($id)) { $locDefaults[$id] } else { $id }
+                                      $escapedVal = [System.Security.SecurityElement]::Escape($val)
+                                      [void]$sb.Append("<String Id=`"$id`">$escapedVal</String>")
+                                  }
+                                  [void]$sb.Append('</WixLocalization>')
+                                  [IO.File]::WriteAllText($fallbackWxl, $sb.ToString(), [Text.UTF8Encoding]::new($false))
+                                  $wxlFiles += $fallbackWxl
+                                  Write-Host "Generated fallback WiX localization file: $fallbackWxl (keys: $($missingLocIds -join ', '))"
+                              }
+
                               $v3Ok = $false
                               $patchedWxs = $wxsOrig -replace '(\$\(sys\.BUILDARCH\)\s*=\s*("?)x64\2)', '($1 or $$(sys.BUILDARCH) = ${2}arm64${2})'
                               if ($patchedWxs -cne $wxsOrig) {
+                                  $patchedWxs = $patchedWxs -replace 'InstallerVersion="\d+"', 'InstallerVersion="500"'
                                   [IO.File]::WriteAllText($wxs.FullName, $patchedWxs, [Text.UTF8Encoding]::new($false))
                                   Write-Host "Patched $($wxs.FullName) (first 25 lines):"
                                   Get-Content -LiteralPath $wxs.FullName -TotalCount 25 | ForEach-Object { Write-Host $_ }
@@ -589,9 +660,9 @@ jobs:
                                   $candleExit = $LASTEXITCODE
                                   if ($candleExit -eq 0) {
                                       $locArgs = @()
-                                      Get-ChildItem -Path $wixDir -Filter '*.wxl' -File -ErrorAction SilentlyContinue | ForEach-Object {
+                                      foreach ($wxl in $wxlFiles) {
                                           $locArgs += '-loc'
-                                          $locArgs += $_.FullName
+                                          $locArgs += $wxl
                                       }
                                       Remove-Item -LiteralPath $msiOut -Force -ErrorAction SilentlyContinue
                                       & 'C:\wix314\light.exe' -nologo -ext WixUIExtension -ext WixUtilExtension -cultures:en-US @locArgs -b . -b $wixDir -out $msiOut $wixObj
@@ -617,7 +688,12 @@ jobs:
                                       $env:PATH = "$dotnetTools;$env:PATH"
                                   }
 
-                                  $wxlFiles = @(Get-ChildItem -Path $wixDir -Filter '*.wxl' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+                                  $wxsForV5 = Get-Content -LiteralPath $wxs.FullName -Raw
+                                  $wxsForV5Patched = $wxsForV5 -replace 'Win64="\$\(var\.Win64\)"', 'Win64="yes"'
+                                  if ($wxsForV5Patched -cne $wxsForV5) {
+                                      [IO.File]::WriteAllText($wxs.FullName, $wxsForV5Patched, [Text.UTF8Encoding]::new($false))
+                                  }
+
                                   & wix convert $wxs.FullName
                                   if ($LASTEXITCODE -ne 0) {
                                       throw "wix convert failed on $($wxs.FullName) with exit code $LASTEXITCODE"
@@ -661,6 +737,7 @@ jobs:
                           Rename-Item -LiteralPath $_.FullName -NewName $newName -Force
                       }
                   }
+
                   $sums = @()
                   Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -in '.exe', '.msi', '.zip' } | Sort-Object Name | ForEach-Object {
                       $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()

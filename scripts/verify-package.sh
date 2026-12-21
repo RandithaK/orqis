@@ -167,19 +167,38 @@ cleanup() {
       pkill -KILL -f "$WORK_DIR" 2>/dev/null || true
       sleep 0.5
     fi
-  elif [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null; then
-    kill -TERM "$APP_PID" 2>/dev/null || true
-    for _ in $(seq 1 20); do
-      if ! kill -0 "$APP_PID" 2>/dev/null; then
-        break
-      fi
-      sleep 0.5
-    done
-    if kill -0 "$APP_PID" 2>/dev/null; then
-      kill -KILL "$APP_PID" 2>/dev/null || true
-      sleep 0.5
+  else
+    if [[ -n "$APP_PID" ]]; then
+      kill -TERM "$APP_PID" 2>/dev/null || true
+      pkill -TERM -P "$APP_PID" 2>/dev/null || true
     fi
-    wait "$APP_PID" 2>/dev/null || true
+    pkill -TERM -f "$WORK_DIR" 2>/dev/null || true
+    if [[ -n "$APP_PID" ]] && { kill -0 "$APP_PID" 2>/dev/null || [[ -n "$(pgrep -f "$WORK_DIR" || true)" ]]; }; then
+      for _ in $(seq 1 20); do
+        if ! kill -0 "$APP_PID" 2>/dev/null && [[ -z "$(pgrep -f "$WORK_DIR" || true)" ]]; then
+          break
+        fi
+        sleep 0.5
+      done
+      if kill -0 "$APP_PID" 2>/dev/null || [[ -n "$(pgrep -f "$WORK_DIR" || true)" ]]; then
+        kill -KILL "$APP_PID" 2>/dev/null || true
+        pkill -KILL -P "$APP_PID" 2>/dev/null || true
+        pkill -KILL -f "$WORK_DIR" 2>/dev/null || true
+        sleep 0.5
+      fi
+      wait "$APP_PID" 2>/dev/null || true
+    elif [[ -n "$(pgrep -f "$WORK_DIR" || true)" ]]; then
+      for _ in $(seq 1 20); do
+        if [[ -z "$(pgrep -f "$WORK_DIR" || true)" ]]; then
+          break
+        fi
+        sleep 0.5
+      done
+      if [[ -n "$(pgrep -f "$WORK_DIR" || true)" ]]; then
+        pkill -KILL -f "$WORK_DIR" 2>/dev/null || true
+        sleep 0.5
+      fi
+    fi
   fi
   if [[ -n "$DMG_MNT" ]] && [[ "$OS_NAME" == "Darwin" ]]; then
     hdiutil detach "$DMG_MNT" -force >/dev/null 2>&1 || true
@@ -360,7 +379,7 @@ if [[ "$OS_NAME" == "Linux" ]]; then
   APP_PID=$!
 else
   # macOS (Metal)
-  (cd "$CWD_DIR" && "$STUDIO_BIN") >"$LOG_FILE" 2>&1 &
+  (cd "$CWD_DIR" && exec "$STUDIO_BIN") >"$LOG_FILE" 2>&1 &
   APP_PID=$!
 fi
 
@@ -408,6 +427,8 @@ if [[ "$OS_NAME" == "Linux" ]]; then
   pkill -TERM -f "$WORK_DIR" 2>/dev/null || true
 else
   kill -TERM "$APP_PID" 2>/dev/null || true
+  pkill -TERM -P "$APP_PID" 2>/dev/null || true
+  pkill -TERM -f "$WORK_DIR" 2>/dev/null || true
 fi
 
 for _ in $(seq 1 20); do
@@ -416,7 +437,7 @@ for _ in $(seq 1 20); do
       break
     fi
   else
-    if ! kill -0 "$APP_PID" 2>/dev/null; then
+    if ! kill -0 "$APP_PID" 2>/dev/null && [[ -z "$(pgrep -f "$WORK_DIR" || true)" ]]; then
       break
     fi
   fi
@@ -433,9 +454,11 @@ if [[ "$OS_NAME" == "Linux" ]]; then
     sleep 0.5
   fi
 else
-  if kill -0 "$APP_PID" 2>/dev/null; then
+  if kill -0 "$APP_PID" 2>/dev/null || [[ -n "$(pgrep -f "$WORK_DIR" || true)" ]]; then
     echo "[verify] Process did not exit on SIGTERM; sending SIGKILL"
     kill -KILL "$APP_PID" 2>/dev/null || true
+    pkill -KILL -P "$APP_PID" 2>/dev/null || true
+    pkill -KILL -f "$WORK_DIR" 2>/dev/null || true
     sleep 0.5
   fi
 fi
