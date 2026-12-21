@@ -1048,6 +1048,7 @@ mod tests {
 
     #[gpui::test]
     fn history_view_renders_list_filters_and_detail_preview(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
         let tmp = std::env::temp_dir().join("orqis-history-view-test-prefs.json");
         std::env::set_var("ORQIS_UI_PREFS_PATH", &tmp);
 

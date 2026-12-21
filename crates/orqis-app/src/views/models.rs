@@ -1781,6 +1781,7 @@ mod tests {
     use crate::stores::NoopHostBridge;
 
     fn test_stores(cx: &mut TestAppContext) -> AppStores {
+        cx.background_executor.allow_parking();
         let tmp = std::env::temp_dir().join(format!(
             "orqis-models-view-test-{}.json",
             std::time::SystemTime::now()
