@@ -2276,6 +2276,7 @@ mod tests {
 
     #[gpui::test]
     fn images_view_renders_setup_and_studio_states(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
         let stores = cx.update(|cx| {
             AppStores::new(
                 Some("http://127.0.0.1:18765".to_string()),

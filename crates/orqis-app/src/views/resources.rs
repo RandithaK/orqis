@@ -782,6 +782,7 @@ mod tests {
 
     #[gpui::test]
     fn resources_view_renders_four_charts_and_gpu_processes(cx: &mut TestAppContext) {
+        cx.background_executor.allow_parking();
         let tmp = std::env::temp_dir().join("orqis-resources-view-test-prefs.json");
         std::env::set_var("ORQIS_UI_PREFS_PATH", &tmp);
 
