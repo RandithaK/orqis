@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    tags-ignore: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -768,30 +769,135 @@ jobs:
               }
           }
 
-      - name: Upload Unix packaged artifacts
-        if: matrix.platform != 'windows' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+      - name: Upload Linux x64 .deb artifact
+        if: matrix.platform == 'linux' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.targets }}
-          path: dist-out/*
+          name: dist-linux-x64-deb
+          path: |
+            dist-out/*.deb
+            dist-out/*.deb.sha256
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Windows x64 packaged artifacts
-        if: matrix.platform == 'windows' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+      - name: Upload Linux x64 .rpm artifact
+        if: matrix.platform == 'linux' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v4
         with:
-          name: dist-x86_64-pc-windows-msvc
-          path: dist-out-x64/*
+          name: dist-linux-x64-rpm
+          path: |
+            dist-out/*.rpm
+            dist-out/*.rpm.sha256
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Windows ARM64 packaged artifacts
+      - name: Upload Linux x64 .AppImage artifact
+        if: matrix.platform == 'linux' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-x64-appimage
+          path: |
+            dist-out/*.AppImage
+            dist-out/*.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Linux x64 .tar.gz artifact
+        if: matrix.platform == 'linux' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-x64-tarball
+          path: |
+            dist-out/*.tar.gz
+            dist-out/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload macOS ARM64 .dmg artifact
+        if: matrix.platform == 'macos' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos-arm64-dmg
+          path: |
+            dist-out/*.dmg
+            dist-out/*.dmg.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload macOS ARM64 .tar.gz artifact
+        if: matrix.platform == 'macos' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos-arm64-tarball
+          path: |
+            dist-out/*.tar.gz
+            dist-out/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows x64 .exe artifact
         if: matrix.platform == 'windows' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v4
         with:
-          name: dist-aarch64-pc-windows-msvc
-          path: dist-out-arm64/*
+          name: dist-windows-x64-exe
+          path: |
+            dist-out-x64/*.exe
+            dist-out-x64/*.exe.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows x64 .msi artifact
+        if: matrix.platform == 'windows' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-x64-msi
+          path: |
+            dist-out-x64/*.msi
+            dist-out-x64/*.msi.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows x64 .zip artifact
+        if: matrix.platform == 'windows' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-x64-zip
+          path: |
+            dist-out-x64/*.zip
+            dist-out-x64/*.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows ARM64 .exe artifact
+        if: matrix.platform == 'windows' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-arm64-exe
+          path: |
+            dist-out-arm64/*.exe
+            dist-out-arm64/*.exe.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows ARM64 .msi artifact
+        if: matrix.platform == 'windows' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-arm64-msi
+          path: |
+            dist-out-arm64/*.msi
+            dist-out-arm64/*.msi.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows ARM64 .zip artifact
+        if: matrix.platform == 'windows' && (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-arm64-zip
+          path: |
+            dist-out-arm64/*.zip
+            dist-out-arm64/*.zip.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -984,10 +1090,42 @@ jobs:
             bash scripts/verify-package.sh --package "$f" --target "aarch64-unknown-linux-gnu" --version "$VERSION"
           done
 
-      - name: Upload Linux ARM64 packaged artifacts
+      - name: Upload Linux ARM64 .deb artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dist-aarch64-unknown-linux-gnu
-          path: dist-out/*
+          name: dist-linux-arm64-deb
+          path: |
+            dist-out/*.deb
+            dist-out/*.deb.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Linux ARM64 .rpm artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-arm64-rpm
+          path: |
+            dist-out/*.rpm
+            dist-out/*.rpm.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Linux ARM64 .AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-arm64-appimage
+          path: |
+            dist-out/*.AppImage
+            dist-out/*.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Linux ARM64 .tar.gz artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-arm64-tarball
+          path: |
+            dist-out/*.tar.gz
+            dist-out/*.tar.gz.sha256
           if-no-files-found: error
           retention-days: 14

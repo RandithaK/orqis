@@ -34,21 +34,25 @@ jobs:
           - name: Linux x64
             os: ubuntu-24.04
             platform: linux
+            arch: x64
             targets: x86_64-unknown-linux-gnu
             rust_targets: x86_64-unknown-linux-gnu
           - name: Linux ARM64
             os: ubuntu-24.04-arm
             platform: linux
+            arch: arm64
             targets: aarch64-unknown-linux-gnu
             rust_targets: aarch64-unknown-linux-gnu
           - name: Windows
             os: windows-latest
             platform: windows
+            arch: multi
             targets: "x86_64-pc-windows-msvc,aarch64-pc-windows-msvc"
             rust_targets: "x86_64-pc-windows-msvc,aarch64-pc-windows-msvc"
           - name: macOS ARM64
             os: macos-latest
             platform: macos
+            arch: arm64
             targets: aarch64-apple-darwin
             rust_targets: aarch64-apple-darwin
     steps:
@@ -308,6 +312,16 @@ jobs:
           cp -RP runtime/onnxruntime "$TAR_STAGE/runtime/onnxruntime"
           cp -RP runtime/sherpa/* "$TAR_STAGE/"
           tar -C dist-stage -czf "${OUT_DIR}/Orqis-Studio-${VERSION}-linux-${ARCH}.tar.gz" "Orqis-Studio-${VERSION}-linux-${ARCH}"
+
+          for f in "$OUT_DIR"/*.deb "$OUT_DIR"/*.rpm "$OUT_DIR"/*.AppImage; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            if ! echo "$base" | grep -qiE '(amd64|x86_64|x64|arm64|aarch64)'; then
+              ext="${base##*.}"
+              stem="${base%.*}"
+              mv "$f" "${OUT_DIR}/${stem}-${ARCH}.${ext}"
+            fi
+          done
 
           (
             cd "$OUT_DIR"
@@ -722,30 +736,135 @@ jobs:
               }
           }
 
-      - name: Upload Unix target packages
-        if: matrix.platform != 'windows'
+      - name: Upload Linux .deb artifact
+        if: matrix.platform == 'linux'
         uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.targets }}
-          path: dist-out/*
+          name: dist-linux-${{ matrix.arch }}-deb
+          path: |
+            dist-out/*.deb
+            dist-out/*.deb.sha256
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Windows x64 target packages
-        if: matrix.platform == 'windows'
+      - name: Upload Linux .rpm artifact
+        if: matrix.platform == 'linux'
         uses: actions/upload-artifact@v4
         with:
-          name: dist-x86_64-pc-windows-msvc
-          path: dist-out-x64/*
+          name: dist-linux-${{ matrix.arch }}-rpm
+          path: |
+            dist-out/*.rpm
+            dist-out/*.rpm.sha256
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Windows ARM64 target packages
+      - name: Upload Linux .AppImage artifact
+        if: matrix.platform == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-${{ matrix.arch }}-appimage
+          path: |
+            dist-out/*.AppImage
+            dist-out/*.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Linux .tar.gz artifact
+        if: matrix.platform == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-${{ matrix.arch }}-tarball
+          path: |
+            dist-out/*.tar.gz
+            dist-out/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload macOS ARM64 .dmg artifact
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos-arm64-dmg
+          path: |
+            dist-out/*.dmg
+            dist-out/*.dmg.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload macOS ARM64 .tar.gz artifact
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos-arm64-tarball
+          path: |
+            dist-out/*.tar.gz
+            dist-out/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows x64 .exe artifact
         if: matrix.platform == 'windows'
         uses: actions/upload-artifact@v4
         with:
-          name: dist-aarch64-pc-windows-msvc
-          path: dist-out-arm64/*
+          name: dist-windows-x64-exe
+          path: |
+            dist-out-x64/*.exe
+            dist-out-x64/*.exe.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows x64 .msi artifact
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-x64-msi
+          path: |
+            dist-out-x64/*.msi
+            dist-out-x64/*.msi.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows x64 .zip artifact
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-x64-zip
+          path: |
+            dist-out-x64/*.zip
+            dist-out-x64/*.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows ARM64 .exe artifact
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-arm64-exe
+          path: |
+            dist-out-arm64/*.exe
+            dist-out-arm64/*.exe.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows ARM64 .msi artifact
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-arm64-msi
+          path: |
+            dist-out-arm64/*.msi
+            dist-out-arm64/*.msi.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows ARM64 .zip artifact
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-arm64-zip
+          path: |
+            dist-out-arm64/*.zip
+            dist-out-arm64/*.zip.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -773,12 +892,20 @@ jobs:
           cd release-assets
           rm -f SHA256SUMS.txt
           : > SHA256SUMS.txt
+          count=0
           for f in *.exe *.msi *.zip *.deb *.rpm *.AppImage *.dmg *.tar.gz; do
             [ -f "$f" ] || continue
             sha256sum --check "${f}.sha256"
             cat "${f}.sha256" >> SHA256SUMS.txt
+            count=$((count + 1))
           done
           test -s SHA256SUMS.txt
+          echo "Verified $count release package(s):"
+          ls -lh
+          if [ "$count" -ne 16 ]; then
+            echo "Error: expected 16 distinct packages across 5 targets, found $count" >&2
+            exit 1
+          fi
 
       - name: Create or update GitHub Release
         env:
@@ -792,25 +919,43 @@ jobs:
           IS_PRERELEASE="false"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME}"
-            TITLE="Orqis Studio ${TAG}"
-            NOTES="Release ${TAG} built and Tier-3 verified across Windows (x64/ARM64), Linux (x64/ARM64), and macOS (ARM64)."
           elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             if [[ "${{ inputs.prerelease }}" == "true" ]]; then
               IS_PRERELEASE="true"
               TAG="preview-${GITHUB_SHA:0:12}"
-              TITLE="Orqis Studio preview (${GITHUB_SHA:0:12})"
-              NOTES="Prerelease snapshot built from commit ${GITHUB_SHA}."
             else
               TAG="v${VERSION}"
-              TITLE="Orqis Studio ${TAG}"
-              NOTES="Release ${TAG} built and Tier-3 verified across Windows (x64/ARM64), Linux (x64/ARM64), and macOS (ARM64)."
             fi
           else
             IS_PRERELEASE="true"
             TAG="preview-${GITHUB_SHA:0:12}"
-            TITLE="Orqis Studio preview (${GITHUB_SHA:0:12})"
-            NOTES="Rolling preview built from commit ${GITHUB_SHA}."
           fi
+
+          if [[ "$TAG" == preview-* ]]; then
+            TITLE="Orqis Studio preview (${GITHUB_SHA:0:12})"
+            HEADER="Rolling unsigned preview built from commit \`${GITHUB_SHA}\`."
+          elif [[ "$TAG" == v2* ]]; then
+            TITLE="Orqis Studio V2 (${TAG})"
+            HEADER="**Orqis Studio V2 (${TAG})** — Native Rust + GPUI desktop release built and Tier-3 verified across Windows (x64/ARM64), Linux (x64/ARM64), and macOS (Apple Silicon ARM64)."
+          else
+            TITLE="Orqis Studio ${TAG}"
+            HEADER="**Orqis Studio ${TAG}** — Built and Tier-3 verified across Windows (x64/ARM64), Linux (x64/ARM64), and macOS (Apple Silicon ARM64)."
+          fi
+
+          NOTES_FILE="/tmp/release-notes.md"
+          printf '%s\n\n' "$HEADER" > "$NOTES_FILE"
+          cat >> "$NOTES_FILE" <<'EOF'
+          Every platform and package format (`.deb`, `.rpm`, `.AppImage`, `.tar.gz`, `.exe`, `.msi`, `.zip`, `.dmg`) is attached individually below alongside `.sha256` files and `SHA256SUMS.txt`.
+
+          ### Unsigned Install Notes
+          - **macOS (Apple Silicon, macOS 14+):** Download `.dmg` (or `.tar.gz`), drag `Orqis Studio.app` to `/Applications`, then run once in Terminal to clear unsigned Gatekeeper quarantine:
+            ```bash
+            xattr -cr "/Applications/Orqis Studio.app"
+            ```
+          - **Windows (x64 & ARM64):** Run `.exe` / `.msi` (or extract `.zip`). Click **More info -> Run anyway** if SmartScreen prompts.
+          - **Linux (x64 & ARM64):** Install `.deb` / `.rpm` or run `.AppImage` (`chmod +x`). Requires a working Vulkan driver and X11 or Wayland.
+          - **Local LLMs:** Voice (`sherpa-onnx`) and image (`onnxruntime`) libraries are bundled; install [Ollama](https://ollama.com/download) (or configure `llama-server`) for local LLMs.
+          EOF
 
           FLAGS=()
           if [[ "$IS_PRERELEASE" == "true" ]]; then
@@ -821,11 +966,11 @@ jobs:
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" "${FLAGS[@]}"
+            gh release edit "$TAG" --title "$TITLE" --notes-file "$NOTES_FILE" "${FLAGS[@]}"
           else
             gh release create "$TAG" release-assets/* \
               --target "$GITHUB_SHA" \
               --title "$TITLE" \
-              --notes "$NOTES" \
+              --notes-file "$NOTES_FILE" \
               "${FLAGS[@]}"
           fi
