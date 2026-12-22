@@ -992,7 +992,10 @@ impl SettingsView {
     fn render_about_section(&self, theme: &OrqisTheme, cx: &mut Context<Self>) -> impl IntoElement {
         let conn = self.stores.connection.read(cx);
         let live = conn.is_live();
-        let version = conn.version.clone().unwrap_or_else(|| "0.1.0".to_string());
+        let version = conn
+            .version
+            .clone()
+            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
         let base_url = self.stores.client.base_url().to_string();
 
         let status_line = if live {
@@ -1022,7 +1025,10 @@ impl SettingsView {
                         div()
                             .text_size(px(12.5))
                             .text_color(theme.muted)
-                            .child("Version 0.1.0 · Local multi-agent AI workspace"),
+                            .child(format!(
+                                "Version {} · Local multi-agent AI workspace",
+                                env!("CARGO_PKG_VERSION")
+                            )),
                     )
                     .child(
                         div()

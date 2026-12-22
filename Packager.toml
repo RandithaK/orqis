@@ -1,7 +1,7 @@
 name = "orqis-studio"
 product-name = "Orqis Studio"
 identifier = "app.orqis.studio"
-version = "0.1.0"
+version = "2.0.0"
 authors = ["Orqis Contributors"]
 description = "Local-first AI studio with chat, autonomous multi-agent workflows, image generation, and voice/vision desktop assistant."
 copyright = "Copyright 2026 Orqis contributors"
