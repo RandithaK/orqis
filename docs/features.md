@@ -10,7 +10,7 @@ Conversations persist in local SQLite (`.orqis/orqis.db`). A project attaches a 
 
 Autonomous mode asks a planner for a multi-step plan, validates the dependency DAG, and executes each step through specialized agents (`Planner`, `Executor`, `Reviewer`, or custom agents). Each step receives relevant upstream outputs and the project's instructions.
 
-Adaptive routing uses dynamic programming with measured generation/prefill speeds and model-switching costs (`routing_stats.json`) to assign models across remaining steps; static routing is also available. The Orchestration page configures routing strategy, residency policy (`workflow`, `lru`, `static`), preloading, and file-edit checkpoints. Stopped or failed runs can be retried or reopened from History.
+Greedy routing (`CostRouter` / `GreedyRouter`) uses measured generation/prefill speeds and model-switching costs (`routing_stats.json`) to pick the quickest capable model for each step; static routing keeps every step on its agent's own model, and additional routers or residency policies can be registered via `orqis-core::routing`. The Orchestration page configures routing strategy, residency policy (`lru`, `static`), preloading, and file-edit checkpoints. Stopped or failed runs can be retried or reopened from History.
 
 ## Tools and folders
 

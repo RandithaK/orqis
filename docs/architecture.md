@@ -8,7 +8,7 @@ By default, **Orqis Studio** (`crates/orqis-app`) embeds `orqis-server` on an in
 Orqis Studio (crates/orqis-app, GPUI)
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ shell/ (TitleBar, Sidebar, ApprovalDialog, AssistantOverlay 410×390)   │
-│ views/ (14 PageId routes via ViewRegistry)                              │
+│ views/ (11 active PageId routes via ViewRegistry)                       │
 │ stores/ (13 GPUI Entity stores, live-only — no Demo Mode)               │
 │   ├─ connection.rs  ◀── WS /ws (hello + 50 live EventBus events)        │
 │   ├─ client.rs      ──▶ HTTP /api/* (X-Orqis-Client security header)    │
@@ -18,7 +18,7 @@ Orqis Studio (crates/orqis-app, GPUI)
                                 ▼
 Orqis Server (crates/orqis-server, Axum)  ──▶  Orqis Core (crates/orqis-core)
 ┌───────────────────────────────────────┐      ├─ Engine, SettingsStore, ConfigStore
-│ 84 HTTP /api/* routes                 │      ├─ ChatService & ContextManager
+│ 85 HTTP /api/* routes                 │      ├─ ChatService & ContextManager
 │ 3 WebSockets:                         │      ├─ Orchestrator, Workflow DAG, Routers
 │   /ws, /ws/assistant/audio,           │      ├─ ModelManager, Registry, GGUF, Downloads
 │   /ws/assistant/browser               │      ├─ Inference (Ollama / llama-server)
@@ -35,18 +35,18 @@ Orqis Server (crates/orqis-server, Axum)  ──▶  Orqis Core (crates/orqis-co
 |---|---|
 | `orqis-protocol` | Pure DTOs, 50+1 EventBus event types, 7 YAML configuration schemas (`configs/*.yaml`), and validation errors. |
 | `orqis-platform` | Frozen OS traits (`ChildGuard`, `GpuBackend`, `DesktopBackend`) with implementations for Windows (Win32 Job Objects, NVML, UI Automation), macOS (process groups, Metal, `AXUIElement`), and Linux (`PR_SET_PDEATHSIG`, NVML, AT-SPI2 / X11 / Wayland). |
-| `orqis-core` | Core engine: `ConfigStore`, `EventBus`, `SettingsStore`, `HistoryStore` (SQLite), `ModelRegistry` & `DownloadManager`, `ResourceMonitor` & `ModelManager`, `InferenceProvider` (`Ollama` / `llama.cpp`), `ChatService`, `Orchestrator` & adaptive/static `Router`, `ToolRunner` (`filesystem`, `tables`, `shell`, `python_executor`, `web`), `AssistantService` (`sherpa-onnx`), and `ImageService`. |
+| `orqis-core` | Core engine: `ConfigStore`, `EventBus`, `SettingsStore`, `HistoryStore` (SQLite), `ModelRegistry` & `DownloadManager`, `ResourceMonitor` & `ModelManager`, `InferenceProvider` (`Ollama` / `llama.cpp`), `ChatService`, `Orchestrator` & `CostRouter`/`GreedyRouter` registry, `ComputerController` (shared desktop control & approval policy), `ToolRunner` (`filesystem`, `tables`, `shell`, `python_executor`, `web`), `AssistantService` (`sherpa-onnx`), and `ImageService`. |
 | `orqis-image-worker` | Standalone `orqis-image-worker` binary communicating over stdin/stdout JSON lines: `ort` (dynamic ONNX Runtime loading for DirectML, CoreML, CUDA/CPU), `tokenizers` CLIP BPE, and deterministic Euler / Euler-a SD & SDXL pipelines. |
-| `orqis-server` | Axum router exposing all 84 HTTP endpoints and 3 WebSockets, `RequireClientHeader` & CORS middleware, constant-time WebSocket origin/token/pairing guards, and parent PID watchdog. |
+| `orqis-server` | Axum router exposing all 85 HTTP endpoints and 3 WebSockets, `RequireClientHeader` & CORS middleware, constant-time WebSocket origin/token/pairing guards, and parent PID watchdog. |
 | `orqis-engine` | Standalone `orqis-engine` CLI binary (`--host`, `--port`, `--parent-pid`) and Tier 2 real-engine E2E suite. |
 | `orqis-ui-kit` | GPUI design system: light/dark theme tokens, embedded Inter & JetBrains Mono fonts, Loom SVG mark, 107 bundled Lucide SVGs, `pulldown-cmark` GFM Markdown with streaming caret, `canvas` charts (`LineChart`, `BarChart`, `ScatterChart`, `StackedBar`, `AssistantFace`), and UI primitives. |
-| `orqis-app` | `orqis-studio` GPUI desktop application: 13 live-only entity stores, 14 `PageId` views, floating `410×390` `AssistantOverlay`, global hotkeys, `cpal`/`rodio` audio bridge, native pickers (`rfd`), embedded `orqis-server`, and Tier 1 headless GPUI E2E suite. |
+| `orqis-app` | `orqis-studio` GPUI desktop application: 13 live-only entity stores, 11 `PageId` views (with collapsible `Studio` nav), floating `410×390` `AssistantOverlay`, global hotkeys, `cpal`/`rodio` audio bridge, native pickers (`rfd`), embedded `orqis-server`, and Tier 1 headless GPUI E2E suite. |
 
 ## Live-only UI architecture (`orqis-app`)
 
 **Demo Mode has been removed** from the Rust/GPUI architecture (`orqis-studio`, `orqis-server`, and `orqis-core` have no mock dataset, no `ConnectionStatus::Demo`, and no fallback demo views). `ConnectionStore` connects to `/ws` with exponential backoff (`1s` → `10s`) and an `8s` handshake watchdog, transitioning between `Connecting`, `Live`, and `Disconnected` while dispatching `hello` snapshots and live events to 11 domain stores (`AppStore`, `ChatStore`, `RunStore`, `live_runs`, `ModelsStore`, `ProjectsStore`, `ResourcesStore`, `SettingsStore`, `ToolsStore`, `ImagesStore`, `AssistantStore`, `AgentsStore`).
 
-All 14 `PageId` routes (`home`, `workspace`, `assistant`, `images`, `projects`, `agents`, `models`, `orchestration`, `resources`, `tools`, `history`, `settings`, plus placeholder `automations` and `integrations`) are rendered through `ViewRegistry`.
+All 11 active `PageId` routes (`workspace` ("Chat"), `assistant`, `images`, `projects`, `history`, plus collapsible Studio routes `models`, `agents`, `tools`, `orchestration`, `resources`, and `settings`) are rendered through `ViewRegistry`.
 
 ## Projects
 
@@ -83,7 +83,7 @@ SQLite (`.orqis/orqis.db`) runs in `WAL` mode with `foreign_keys=ON` across 5 ta
 
 ## HTTP & WebSocket API
 
-All 84 HTTP endpoints are under `/api` alongside 3 WebSockets (`/ws`, `/ws/assistant/audio`, `/ws/assistant/browser`). State-changing HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) require a non-empty `X-Orqis-Client` header (`403` otherwise) and enforce strict loopback CORS and WebSocket `Origin` checks.
+All 85 HTTP endpoints are under `/api` alongside 3 WebSockets (`/ws`, `/ws/assistant/audio`, `/ws/assistant/browser`). State-changing HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) require a non-empty `X-Orqis-Client` header (`403` otherwise) and enforce strict loopback CORS and WebSocket `Origin` checks.
 
 | Area | Routes |
 |---|---|
@@ -94,7 +94,7 @@ All 84 HTTP endpoints are under `/api` alongside 3 WebSockets (`/ws`, `/ws/assis
 | Projects (`7`) | `GET/POST /api/projects`; `GET/PUT/DELETE /api/projects/{id}`; `GET /api/projects/{id}/{files,artifacts}` |
 | Runs, Agents & Routing (`14`) | `POST /api/runs`, `/api/runs/{id}/{stop,retry}`, `/api/runs/{id}/steps/{step}/checkpoint`; `GET /api/runs/active`, `/api/runs/{id}`; `GET/POST /api/agents`; `PUT/DELETE /api/agents/{id}`; `GET/PUT /api/orchestration`; `GET/DELETE /api/routing/stats` |
 | Tools & Approvals (`12`) | `GET /api/tools`, `/api/tools/activity`, `/api/tools/file`, `/api/approvals`; `PUT /api/tools/groups/{id}`, `/api/tools/settings`; `POST/DELETE /api/tools/roots`; `POST /api/tools/{run,sandbox/setup,snapshots/restore}`, `/api/approvals/{id}` |
-| Images (`9`) | `GET /api/images`, `/api/images/gallery`; `POST /api/images/{setup,generate,chat,cancel}`; `POST/DELETE /api/images/models/{id}/download`; `DELETE /api/images/models/{id}` |
+| Images (`10`) | `GET /api/images`, `/api/images/gallery`; `DELETE /api/images/gallery/{id}`; `POST /api/images/{setup,generate,chat,cancel}`; `POST/DELETE /api/images/models/{id}/download`; `DELETE /api/images/models/{id}` |
 | Assistant (`17`) | `GET /api/assistant/status`; `GET/PUT /api/assistant/settings`; `POST /api/assistant/{setup,setup/cancel,start,stop,interrupt,listen,turn,voice/preview,browser/pair}`; `DELETE /api/assistant/browser`; `GET/DELETE /api/assistant/memories`; `PUT/DELETE /api/assistant/memories/{key}` |
 
 `POST /api/chat` and `POST /api/runs` accept an optional `project_id` when starting a new conversation; existing conversations keep their project.

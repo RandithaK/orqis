@@ -28,12 +28,12 @@ For your existing Chrome or Edge tabs (`apps/browser-extension/`):
 
 The extension uses typed page operations, accessible controls, and screenshots over `/ws/assistant/browser`. It does not expose browser cookies, arbitrary JavaScript, or raw debugging commands. Browser settings pages, incognito tabs, passwords, other extensions, and protected browser pages require direct user interaction.
 
-Native desktop tools run through `orqis-platform::DesktopBackend`:
+Native desktop tools run through the shared `orqis-core::computer::ComputerController` and `orqis-platform::DesktopBackend`:
 - **Windows:** Win32 UI Automation (`UIAutomation`) + registry `App Paths` + physical-pixel screenshot capture.
 - **macOS:** `AXUIElement` accessibility + `/Applications` discovery + `CGWindowListCreateImage`.
 - **Linux:** AT-SPI2 / X11 / `.desktop` discovery (operations restricted by Wayland compositors return clear unsupported errors rather than failing silently).
 
-Desktop tools respect protected Orqis PIDs, reject Chrome/Edge windows (directing browser tasks to the paired extension), exclude password fields, and invalidate stale UI snapshots (`300s` / changed title or bounds). Reading, navigation, and identifiable preparation run automatically; sending, buying, deletion, unclear clicks, coordinate actions, and arbitrary Python/shell code require approval. Approvals are bound to a single action.
+Desktop control supports `desktop_apps`, `desktop_windows`, `desktop_launch` (including document `file` allowlisting and browser `url` opening with last-used Chrome/Edge profile detection), `desktop_focus`, `desktop_inspect`, `desktop_wait`, and 12 `desktop_action` operations (`click`, `invoke`, `double_click`, `right_click`, `select`, `read_text`, `type`, `type_text`, `drag`, `scroll`, `hotkey`, `click_coordinate`). Only one task at a time owns the desktop (`claim`/`release`), protected Orqis/UAC/security windows are never touched, password fields are excluded, and mutating actions invalidate stale UI snapshots (`300s` / changed title or bounds) while read-only `read_text` preserves them. Reading, navigation, right-clicking, and identifiable preparation run automatically; sending, buying, deletion, drag/coordinate actions, launching files, non-safe hotkeys, and arbitrary Python/shell code require single-action approval. When the paired browser extension is not connected, desktop tools can still launch and drive Chrome/Edge directly.
 
 ## History and memory
 

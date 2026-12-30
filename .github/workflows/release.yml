@@ -76,15 +76,29 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            choco install nsis -y
+          $needNsis = $true
+          $makensisCmd = Get-Command makensis -ErrorAction SilentlyContinue
+          if ($makensisCmd) {
+            $verStr = (& $makensisCmd.Source /VERSION 2>$null)
+            Write-Host "Found preinstalled NSIS: $verStr"
+            if ($verStr -match '^v?(\d+)\.(\d+)' -and ([int]$Matches[1] -gt 3 -or ([int]$Matches[1] -eq 3 -and [int]$Matches[2] -ge 11))) {
+              $needNsis = $false
+            }
+          }
+          if ($needNsis) {
+            # Ensure NSIS 3.11+ so installers do not crash on Windows 11 24H2 / Server 2025 (0xC0000005).
+            choco upgrade nsis -y
           }
           foreach ($dir in @(
             'C:\Program Files (x86)\NSIS',
             'C:\Program Files\NSIS'
           )) {
-            if (Test-Path $dir) { $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+            if (Test-Path $dir) {
+              $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              $env:PATH = "$dir;$env:PATH"
+            }
           }
+          Write-Host "Active NSIS version: $(& makensis /VERSION)"
 
           $wixDir = 'C:\wix314'
           if (-not (Test-Path (Join-Path $wixDir 'candle.exe'))) {

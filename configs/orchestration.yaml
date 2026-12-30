@@ -1,7 +1,7 @@
 # Multi-agent workflow settings (choices made in the app are saved to .orqis/orchestration.json).
 router: greedy           # static = each agent's own model | greedy = quickest model per step, counting load time
 residency_policy: lru    # lru = evict the least recently used model | static = one model at a time
-                         # Installed plugins can add more routers and policies (see orqis_core/plugins.py).
+                         # Extensions can register more routers and policies (see crates/orqis-core/src/routing/registry.rs).
 preload: true            # load the next step's model during the current step when both fit in VRAM
 allow_downgrade: false   # cost-based routers may only use models at least as capable as the agent's own
 max_plan_steps: 6
