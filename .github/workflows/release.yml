@@ -948,9 +948,13 @@ jobs:
           if [[ "$TAG" == preview-* ]]; then
             TITLE="Orqis Studio preview (${GITHUB_SHA:0:12})"
             HEADER="Rolling unsigned preview built from commit \`${GITHUB_SHA}\`."
-          elif [[ "$TAG" == v2* ]]; then
+          elif [[ "$TAG" == v2.0* ]]; then
             TITLE="Orqis Studio V2 (${TAG})"
             HEADER="**Orqis Studio V2 (${TAG})** — Native Rust + GPUI desktop release built and Tier-3 verified across Windows (x64/ARM64), Linux (x64/ARM64), and macOS (Apple Silicon ARM64)."
+          elif [[ "$TAG" == v* ]]; then
+            SHORT_V="$(echo "$TAG" | sed -E 's/^v([0-9]+\.[0-9]+).*/V\1/')"
+            TITLE="Orqis Studio ${SHORT_V} (${TAG})"
+            HEADER="**Orqis Studio ${SHORT_V} (${TAG})** — Native Rust + GPUI desktop release built and Tier-3 verified across Windows (x64/ARM64), Linux (x64/ARM64), and macOS (Apple Silicon ARM64)."
           else
             TITLE="Orqis Studio ${TAG}"
             HEADER="**Orqis Studio ${TAG}** — Built and Tier-3 verified across Windows (x64/ARM64), Linux (x64/ARM64), and macOS (Apple Silicon ARM64)."

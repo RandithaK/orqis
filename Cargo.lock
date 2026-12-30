@@ -5300,7 +5300,7 @@ dependencies = [
 
 [[package]]
 name = "orqis-app"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -5335,7 +5335,7 @@ dependencies = [
 
 [[package]]
 name = "orqis-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5367,7 +5367,7 @@ dependencies = [
 
 [[package]]
 name = "orqis-engine"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -5389,7 +5389,7 @@ dependencies = [
 
 [[package]]
 name = "orqis-image-worker"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "half",
@@ -5404,7 +5404,7 @@ dependencies = [
 
 [[package]]
 name = "orqis-platform"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -5420,7 +5420,7 @@ dependencies = [
 
 [[package]]
 name = "orqis-protocol"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5430,7 +5430,7 @@ dependencies = [
 
 [[package]]
 name = "orqis-server"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -5457,7 +5457,7 @@ dependencies = [
 
 [[package]]
 name = "orqis-ui-kit"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "gpui",
