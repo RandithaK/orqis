@@ -335,7 +335,8 @@ impl BrowserBridge {
         }
         .ok_or_else(|| {
             CoreError::Other(
-                "Connect the Orqis extension in your Chrome or Edge browser first".to_string(),
+                "The Orqis browser extension is not connected. Do it with the desktop tools instead: desktop_launch app chrome (or edge) with url to open a page, then desktop_wait and desktop_inspect to confirm it"
+                    .to_string(),
             )
         })?;
 

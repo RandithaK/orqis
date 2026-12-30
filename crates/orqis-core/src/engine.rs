@@ -1,6 +1,7 @@
 use crate::agents::{AgentStore, ModelHost, ToolHost};
 use crate::assistant::{AssistantDeps, AssistantService};
 use crate::chat::ChatService;
+use crate::computer::ComputerController;
 use crate::config::{config_dir, data_dir, models_dir, ConfigStore};
 use crate::events::EventBus;
 use crate::history::ConversationStore;
@@ -242,6 +243,7 @@ pub struct Engine {
     pub chat: ChatService,
     pub images: ImageService,
     pub assistant: AssistantService,
+    pub computer: ComputerController,
     runtime_version: RwLock<Option<String>>,
     runtime_update_hook: RuntimeUpdateHook,
 }
@@ -379,6 +381,7 @@ impl Engine {
         let chat = ChatService::new(model_host, history.clone(), bus.clone(), Some(tool_host));
 
         let assistant = AssistantService::new(data.clone());
+        let computer = assistant.computer();
         let external_busy: Arc<dyn Fn() -> bool + Send + Sync> = {
             let chat = chat.clone();
             let orch = orchestrator.clone();
@@ -456,6 +459,7 @@ impl Engine {
             chat,
             images,
             assistant,
+            computer,
             runtime_version: RwLock::new(None),
             runtime_update_hook,
         })
@@ -493,6 +497,7 @@ impl Engine {
 
     pub async fn stop(&self) {
         self.assistant.shutdown().await;
+        self.computer.stop().await;
         self.images.shutdown().await;
         self.orchestrator.shutdown().await;
         self.chat.shutdown().await;

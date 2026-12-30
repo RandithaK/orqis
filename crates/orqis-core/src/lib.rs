@@ -1,6 +1,7 @@
 pub mod agents;
 pub mod assistant;
 pub mod chat;
+pub mod computer;
 pub mod config;
 pub mod context;
 pub mod engine;
