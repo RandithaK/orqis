@@ -1060,6 +1060,16 @@ async fn routes_parity_exercises_all_84_http_routes() {
         StatusCode::OK
     );
     assert_eq!(
+        srv.api(
+            Method::DELETE,
+            "/api/images/gallery/nonexistent-image-id",
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
         srv.api(Method::DELETE, "/api/images/models/sd-turbo", None)
             .await
             .0,
@@ -1283,7 +1293,41 @@ async fn api_end_to_end_chat_projects_runs_and_gallery() {
         )
         .await;
     assert_eq!(st_gal, StatusCode::OK);
-    assert_eq!(gal["images"].as_array().unwrap().len(), 1);
+    let gallery_items = gal["images"].as_array().unwrap();
+    assert_eq!(gallery_items.len(), 1);
+    let img_id = gallery_items[0]["id"].as_str().unwrap().to_string();
+    let img_path = gallery_items[0]["path"].as_str().unwrap().to_string();
+    assert!(std::path::Path::new(&img_path).exists());
+
+    let (st_del, del_body) = srv
+        .api(
+            Method::DELETE,
+            &format!("/api/images/gallery/{img_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(st_del, StatusCode::OK);
+    assert_eq!(del_body["deleted"], img_id);
+    assert!(!std::path::Path::new(&img_path).exists());
+
+    let (st_del2, _) = srv
+        .api(
+            Method::DELETE,
+            &format!("/api/images/gallery/{img_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(st_del2, StatusCode::NOT_FOUND);
+
+    let (st_gal2, gal2) = srv
+        .api(
+            Method::GET,
+            &format!("/api/images/gallery?project={pid}"),
+            None,
+        )
+        .await;
+    assert_eq!(st_gal2, StatusCode::OK);
+    assert!(gal2["images"].as_array().unwrap().is_empty());
 
     srv.stop().await;
 }

@@ -5,8 +5,9 @@ use axum::Json;
 use orqis_core::engine::Engine;
 use orqis_core::images::{slugify, unique_path, ChatImageRequest, ImageRequest};
 use orqis_protocol::{
-    CancelImageDownloadResponse, CancelImageResponse, ChatStartResponse, DomainError, GalleryQuery,
-    GalleryResponse, ImageChatBody, ImageGenerateBody, ImageGenerateResponse, ImagesStatusView,
+    CancelImageDownloadResponse, CancelImageResponse, ChatStartResponse, DeleteImageResponse,
+    DomainError, GalleryQuery, GalleryResponse, ImageChatBody, ImageGenerateBody,
+    ImageGenerateResponse, ImagesStatusView,
 };
 use serde_json::json;
 use std::path::{Path as StdPath, PathBuf};
@@ -206,4 +207,14 @@ pub async fn image_gallery(
         .images
         .gallery_for_project(&eng.history, q.project.as_deref(), q.limit)?;
     Ok(Json(GalleryResponse { images }))
+}
+
+pub async fn delete_gallery_image(
+    State(eng): State<Arc<Engine>>,
+    Path(image_id): Path<String>,
+) -> AppResult<Json<DeleteImageResponse>> {
+    if !eng.images.delete_image(&image_id) {
+        return Err(AppError(DomainError::not_found("Image not found")));
+    }
+    Ok(Json(DeleteImageResponse { deleted: image_id }))
 }

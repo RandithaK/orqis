@@ -149,7 +149,7 @@ pub fn build_router(engine: Arc<Engine>) -> Router {
             post(routes::tools::resolve_approval),
         )
         .route("/api/tools/file", get(routes::tools::get_tool_file))
-        // ---- Images (9) ------------------------------------------------------------------------
+        // ---- Images (10) -----------------------------------------------------------------------
         .route("/api/images", get(routes::images::get_images))
         .route("/api/images/setup", post(routes::images::setup_images))
         .route(
@@ -165,6 +165,10 @@ pub fn build_router(engine: Arc<Engine>) -> Router {
         .route("/api/images/chat", post(routes::images::chat_image))
         .route("/api/images/cancel", post(routes::images::cancel_image))
         .route("/api/images/gallery", get(routes::images::image_gallery))
+        .route(
+            "/api/images/gallery/{image_id}",
+            delete(routes::images::delete_gallery_image),
+        )
         // ---- Assistant (17) --------------------------------------------------------------------
         .route("/api/assistant/status", get(routes::assistant::status))
         .route(

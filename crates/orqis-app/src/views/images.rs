@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{
@@ -46,6 +46,7 @@ pub struct ImagesView {
     all_gallery: Vec<GalleryEntry>,
     all_gallery_loaded: bool,
     lightbox_image: Option<GalleryEntry>,
+    confirm_delete: Option<GalleryEntry>,
     last_live: bool,
     last_project_id: Option<String>,
     last_synced_model_id: Option<String>,
@@ -146,6 +147,7 @@ impl ImagesView {
             all_gallery: Vec::new(),
             all_gallery_loaded: false,
             lightbox_image: None,
+            confirm_delete: None,
             last_live: initial_live,
             last_project_id: initial_project_id,
             last_synced_model_id: None,
@@ -487,20 +489,16 @@ impl ImagesView {
         }
     }
 
+    fn request_delete_gallery_image(&mut self, entry: &GalleryEntry, cx: &mut Context<Self>) {
+        self.confirm_delete = Some(entry.clone());
+        cx.notify();
+    }
+
     fn delete_gallery_image(&mut self, entry: &GalleryEntry, cx: &mut Context<Self>) {
-        let path = Path::new(&entry.path);
-        if path.exists() {
-            if let Err(err) = std::fs::remove_file(path) {
-                self.stores.app.update(cx, |app, cx| {
-                    app.toast_error(format!("Could not delete image: {err}"), cx);
-                });
-                return;
-            }
-        }
         let id = entry.id.clone();
+        let stores = self.stores.clone();
         self.stores.images.update(cx, |store, cx| {
-            store.gallery.retain(|g| g.id != id);
-            cx.notify();
+            store.delete_image(id.clone(), &stores, cx);
         });
         self.all_gallery.retain(|g| g.id != id);
         if self
@@ -510,9 +508,7 @@ impl ImagesView {
         {
             self.lightbox_image = None;
         }
-        self.stores.app.update(cx, |app, cx| {
-            app.toast_ok("Image deleted", cx);
-        });
+        self.confirm_delete = None;
         cx.notify();
     }
 
@@ -1971,7 +1967,7 @@ impl ImagesView {
                                 IconButton::new(format!("images-delete-{ix}"), OrqisIcon::Trash2)
                                     .color(theme.danger)
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.delete_gallery_image(&delete_entry, cx);
+                                        this.request_delete_gallery_image(&delete_entry, cx);
                                     })),
                             ),
                     )
@@ -2163,7 +2159,10 @@ impl ImagesView {
                                             .icon(OrqisIcon::Trash2)
                                             .label("Delete")
                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.delete_gallery_image(&delete_entry, cx);
+                                                this.request_delete_gallery_image(
+                                                    &delete_entry,
+                                                    cx,
+                                                );
                                             })),
                                     )
                                     .child(
@@ -2207,12 +2206,77 @@ impl Render for ImagesView {
         };
 
         let lightbox = self.render_lightbox_modal(&theme, cx);
+        let confirm_modal = self.render_confirm_delete_modal(&theme, cx);
 
         div()
             .relative()
             .size_full()
             .child(PageContainer::new().child(header).child(body))
             .child(lightbox)
+            .child(confirm_modal)
+    }
+}
+
+impl ImagesView {
+    fn render_confirm_delete_modal(
+        &self,
+        theme: &OrqisTheme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(entry) = self.confirm_delete.clone() else {
+            return Modal::new("images-confirm-delete", false, "").into_any_element();
+        };
+        let confirm_entry = entry.clone();
+        let view_entity = cx.entity().clone();
+        Modal::new("images-confirm-delete", true, "Delete image")
+            .width(px(420.0))
+            .on_close(move |_, cx| {
+                view_entity.update(cx, |this, cx| {
+                    this.confirm_delete = None;
+                    cx.notify();
+                });
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .p_5()
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .text_color(theme.muted)
+                            .child("Delete this image? The file is removed from your computer."),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                Button::new("images-confirm-delete-cancel")
+                                    .secondary()
+                                    .size(ButtonSize::Sm)
+                                    .label("Cancel")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.confirm_delete = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("images-confirm-delete-ok")
+                                    .danger()
+                                    .size(ButtonSize::Sm)
+                                    .icon(OrqisIcon::Trash2)
+                                    .label("Delete")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.delete_gallery_image(&confirm_entry, cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 }
 

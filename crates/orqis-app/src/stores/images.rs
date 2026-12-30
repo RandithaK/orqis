@@ -2,8 +2,9 @@ use std::time::Duration;
 
 use gpui::Context;
 use orqis_protocol::{
-    CancelImageDownloadResponse, CancelImageResponse, GalleryEntry, GalleryResponse,
-    ImageDownloadStateView, ImageGenerateBody, ImageGenerateResponse, ImagesStatusView,
+    CancelImageDownloadResponse, CancelImageResponse, DeleteImageResponse, GalleryEntry,
+    GalleryResponse, ImageDownloadStateView, ImageGenerateBody, ImageGenerateResponse,
+    ImagesStatusView,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -268,6 +269,35 @@ impl ImagesStore {
             let _ = this.update(cx, |store, cx| {
                 store.refresh(&stores_clone, cx);
             });
+        })
+        .detach();
+    }
+
+    pub fn delete_image(&mut self, id: String, stores: &AppStores, cx: &mut Context<Self>) {
+        let stores_clone = stores.clone();
+        cx.spawn(async move |this, cx| {
+            let enc: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+            match stores_clone
+                .client
+                .delete::<DeleteImageResponse>(&format!("/api/images/gallery/{enc}"))
+                .await
+            {
+                Ok(_) => {
+                    let _ = this.update(cx, |store, cx| {
+                        store.gallery.retain(|g| g.id != id);
+                        cx.notify();
+                    });
+                    stores_clone.app.update(cx, |app, cx| {
+                        app.toast_ok("Image deleted", cx);
+                    });
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    stores_clone.app.update(cx, |app, cx| {
+                        app.toast_error(msg, cx);
+                    });
+                }
+            }
         })
         .detach();
     }

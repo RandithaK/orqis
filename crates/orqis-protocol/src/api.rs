@@ -1185,6 +1185,11 @@ pub struct GalleryResponse {
     pub images: Vec<GalleryEntry>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DeleteImageResponse {
+    pub deleted: String,
+}
+
 // ===============================================================================================
 // 8. Assistant (17 HTTP)
 // ===============================================================================================

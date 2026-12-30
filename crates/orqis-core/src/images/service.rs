@@ -1912,6 +1912,48 @@ impl ImageService {
         Ok(())
     }
 
+    /// Remove one gallery entry and its picture file. Returns `false` when no entry has this id.
+    pub fn delete_image(&self, image_id: &str) -> bool {
+        let gp = self.gallery_path();
+        let Ok(raw) = std::fs::read_to_string(&gp) else {
+            return false;
+        };
+        let mut kept: Vec<&str> = Vec::new();
+        let mut found_path: Option<String> = None;
+        for line in raw.lines() {
+            if found_path.is_none() {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
+                    if val.get("id").and_then(|v| v.as_str()) == Some(image_id) {
+                        found_path = Some(
+                            val.get("path")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                        );
+                        continue;
+                    }
+                }
+            }
+            kept.push(line);
+        }
+        let Some(img_path) = found_path else {
+            return false;
+        };
+        let tmp = gp.with_extension("jsonl.tmp");
+        let mut new_body = String::new();
+        for line in kept {
+            new_body.push_str(line);
+            new_body.push('\n');
+        }
+        if std::fs::write(&tmp, new_body).is_ok() {
+            let _ = std::fs::rename(&tmp, &gp);
+        }
+        if !img_path.is_empty() {
+            let _ = std::fs::remove_file(&img_path);
+        }
+        true
+    }
+
     pub fn gallery(&self, folder: Option<&Path>, limit: usize) -> Vec<GalleryEntry> {
         let gp = self.gallery_path();
         let Ok(raw) = std::fs::read_to_string(&gp) else {
