@@ -2474,8 +2474,25 @@ mod tests {
                     "42"
                 );
 
+                v.request_delete_gallery_image(&entry, cx);
+                assert_eq!(
+                    v.confirm_delete.as_ref().map(|e| e.id.as_str()),
+                    Some("img-1")
+                );
+            });
+        });
+        cx_win.run_until_parked();
+
+        // Confirm delete closes modal + lightbox and removes from local gallery cache
+        cx_win.update(|_, cx| {
+            view.update(cx, |v, cx| {
+                let entry = stores.images.read(cx).gallery[0].clone();
+                v.all_gallery = vec![entry.clone()];
+                v.lightbox_image = Some(entry.clone());
                 v.delete_gallery_image(&entry, cx);
-                assert!(stores.images.read(cx).gallery.is_empty());
+                assert!(v.confirm_delete.is_none());
+                assert!(v.lightbox_image.is_none());
+                assert!(v.all_gallery.is_empty());
             });
         });
         cx_win.run_until_parked();

@@ -2083,7 +2083,7 @@ fn send_unicode_text(text: &str) -> Result<(), PlatformError> {
             });
         } else {
             let mut buf = [0u16; 2];
-            for &unit in ch.encode_utf16(&mut buf) {
+            for &mut unit in ch.encode_utf16(&mut buf) {
                 inputs.push(INPUT {
                     r#type: INPUT_KEYBOARD,
                     Anonymous: INPUT_0 {
