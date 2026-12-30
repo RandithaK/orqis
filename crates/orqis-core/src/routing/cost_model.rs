@@ -1,3 +1,5 @@
+//! Cost model shared by every workflow router (`CostRouter` + built-in `GreedyRouter`).
+
 use crate::routing::residency::{ResidencyPolicy, ResidencyState};
 use crate::traits::CoreError;
 use orqis_protocol::{PlanStepSummary, RouteCandidate, RoutePlanSummary};
@@ -7,7 +9,7 @@ use std::sync::OnceLock;
 
 pub const UNLOAD_S: f64 = 0.15;
 pub const PREFER_OWN_S: f64 = 1e-3;
-const EPS: f64 = 1e-9;
+pub const EPS: f64 = 1e-9;
 
 #[derive(Debug, Clone)]
 pub struct StepDemand {
@@ -123,7 +125,7 @@ impl RoutePlan {
 }
 
 #[derive(Debug, Clone)]
-pub struct AdaptiveDecision {
+pub struct Decision {
     pub model_id: String,
     pub reason: String,
     pub plan: RoutePlan,
@@ -151,14 +153,15 @@ pub fn capability_of(size_label: Option<&str>, size_bytes: Option<u64>) -> f64 {
     (size_bytes.unwrap_or(0) as f64) / 0.6e9
 }
 
-pub struct AdaptivePlanner {
+#[derive(Debug, Clone)]
+pub struct CostModel {
     pub models: HashMap<String, ModelCost>,
     pub budget_gb: f64,
     pub allow_downgrade: bool,
     pub downgrade_penalty_s: f64,
 }
 
-impl AdaptivePlanner {
+impl CostModel {
     pub fn new(models: HashMap<String, ModelCost>, budget_gb: f64, allow_downgrade: bool) -> Self {
         Self {
             models,
@@ -202,7 +205,7 @@ impl AdaptivePlanner {
         }
     }
 
-    fn fits_iter<'a>(&self, ids: impl Iterator<Item = &'a str>) -> bool {
+    pub fn fits_iter<'a>(&self, ids: impl Iterator<Item = &'a str>) -> bool {
         let total: f64 = ids
             .filter_map(|id| self.models.get(id))
             .map(|m| m.vram_gb)
@@ -210,11 +213,11 @@ impl AdaptivePlanner {
         total <= self.budget_gb + EPS
     }
 
-    fn fits_set(&self, set: &BTreeSet<String>) -> bool {
+    pub fn fits_set(&self, set: &BTreeSet<String>) -> bool {
         self.fits_iter(set.iter().map(String::as_str))
     }
 
-    fn penalty(&self, d: &StepDemand, m: &str) -> f64 {
+    pub fn penalty(&self, d: &StepDemand, m: &str) -> f64 {
         let Some(own) = self.models.get(&d.preferred) else {
             return 0.0;
         };
@@ -232,7 +235,7 @@ impl AdaptivePlanner {
         }) + PREFER_OWN_S
     }
 
-    fn keep_sets(&self, held: &BTreeSet<String>, need: &str) -> Vec<BTreeSet<String>> {
+    pub fn keep_sets(&self, held: &BTreeSet<String>, need: &str) -> Vec<BTreeSet<String>> {
         let others: Vec<String> = held
             .iter()
             .filter(|m| m.as_str() != need)
@@ -255,154 +258,57 @@ impl AdaptivePlanner {
         out
     }
 
-    pub fn plan(
+    pub fn moves(
         &self,
-        steps: &[StepDemand],
-        resident: &[String],
-        fixed: Option<&HashMap<usize, String>>,
-    ) -> Result<RoutePlan, CoreError> {
-        let mut start = BTreeSet::new();
-        for m in resident {
-            if self.models.contains_key(m) {
-                start.insert(m.clone());
+        d: &StepDemand,
+        held: &BTreeSet<String>,
+        options: Option<&[String]>,
+    ) -> Vec<(f64, BTreeSet<String>, PlanChoice)> {
+        let eligible_owned;
+        let opts: &[String] = match options {
+            Some(o) => o,
+            None => {
+                eligible_owned = self.eligible(d);
+                &eligible_owned
             }
-        }
-        let mut states: HashMap<BTreeSet<String>, (f64, Vec<PlanChoice>)> = HashMap::new();
-        states.insert(start, (0.0, Vec::new()));
-
-        for (i, d) in steps.iter().enumerate() {
-            let options = match fixed.and_then(|f| f.get(&i)) {
-                Some(m) => vec![m.clone()],
-                None => self.eligible(d),
+        };
+        let mut out = Vec::new();
+        for m in opts {
+            let Some(mc) = self.models.get(m) else {
+                continue;
             };
-            let mut nxt: HashMap<BTreeSet<String>, (f64, Vec<PlanChoice>)> = HashMap::new();
-            for (held, (score, path)) in &states {
-                for m in &options {
-                    let Some(mc) = self.models.get(m) else {
-                        continue;
-                    };
-                    let load = if held.contains(m) { 0.0 } else { mc.load_s };
-                    let run = mc.exec_s(d);
-                    for keep in self.keep_sets(held, m) {
-                        let evicted: Vec<String> = held.difference(&keep).cloned().collect();
-                        let s = *score
-                            + load
-                            + run
-                            + UNLOAD_S * (evicted.len() as f64)
-                            + self.penalty(d, m);
-                        let best_so_far = nxt.get(&keep).map(|(v, _)| *v).unwrap_or(f64::INFINITY);
-                        if s < best_so_far - EPS {
-                            let mut next_path = path.clone();
-                            next_path.push(PlanChoice {
-                                step_id: d.step_id.clone(),
-                                label: d.label.clone(),
-                                model_id: m.clone(),
-                                load_s: load,
-                                exec_s: run,
-                                evicted,
-                                resident: keep.iter().cloned().collect(),
-                            });
-                            nxt.insert(keep, (s, next_path));
-                        }
-                    }
-                }
+            let load = if held.contains(m) { 0.0 } else { mc.load_s };
+            let run = mc.exec_s(d);
+            for keep in self.keep_sets(held, m) {
+                let evicted: Vec<String> = held.difference(&keep).cloned().collect();
+                let cost = load + run + UNLOAD_S * (evicted.len() as f64) + self.penalty(d, m);
+                out.push((
+                    cost,
+                    keep.clone(),
+                    PlanChoice {
+                        step_id: d.step_id.clone(),
+                        label: d.label.clone(),
+                        model_id: m.clone(),
+                        load_s: load,
+                        exec_s: run,
+                        evicted,
+                        resident: keep.iter().cloned().collect(),
+                    },
+                ));
             }
-            if nxt.is_empty() {
-                return Err(CoreError::BadRequest(format!(
-                    "No installed model fits the VRAM budget for \u{201c}{}\u{201d}",
-                    d.label
-                )));
-            }
-            states = nxt;
         }
-
-        let best = states
-            .into_values()
-            .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|(_, path)| path)
-            .unwrap_or_default();
-        Ok(RoutePlan { choices: best })
+        out
     }
 
-    pub fn plan_greedy(
-        &self,
-        steps: &[StepDemand],
-        resident: &[String],
-    ) -> Result<RoutePlan, CoreError> {
-        let mut choices = Vec::with_capacity(steps.len());
-        let mut cur_resident = resident.to_vec();
-        for step in steps {
-            let single = self.plan(std::slice::from_ref(step), &cur_resident, None)?;
-            if let Some(choice) = single.choices.into_iter().next() {
-                cur_resident = choice.resident.clone();
-                choices.push(choice);
-            }
-        }
-        Ok(RoutePlan { choices })
-    }
-
-    pub fn decide(
-        &self,
-        steps: &[StepDemand],
-        resident: &[String],
-    ) -> Result<AdaptiveDecision, CoreError> {
-        if steps.is_empty() {
-            return Err(CoreError::BadRequest("No steps to route".to_string()));
-        }
-        let best = self.plan(steps, resident, None)?;
-        let first = best
-            .choices
-            .first()
-            .ok_or_else(|| CoreError::BadRequest("Empty route plan".to_string()))?;
-        let d = &steps[0];
-        let mut alts: HashMap<String, RoutePlan> = HashMap::new();
-        for m in self.eligible(d) {
-            if m == first.model_id {
-                alts.insert(m, best.clone());
-            } else {
-                let mut fixed = HashMap::new();
-                fixed.insert(0usize, m.clone());
-                if let Ok(p) = self.plan(steps, resident, Some(&fixed)) {
-                    alts.insert(m, p);
-                }
-            }
-        }
-
-        let best_total = best.total_s();
-        let mut candidates: Vec<RouteCandidate> = alts
+    pub fn start(&self, resident: &[String]) -> BTreeSet<String> {
+        resident
             .iter()
-            .map(|(m, p)| {
-                let pt = p.total_s();
-                let raw_score = if pt > 0.0 { best_total / pt } else { 1.0 };
-                let score = (raw_score.min(1.0) * 1000.0).round() / 1000.0;
-                RouteCandidate {
-                    model_id: m.clone(),
-                    score,
-                    est_s: Some((pt * 10.0).round() / 10.0),
-                    switches: Some(p.switches()),
-                    own: m == &d.preferred,
-                }
-            })
-            .collect();
-        candidates.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.model_id.cmp(&b.model_id))
-        });
-
-        let resident_set: HashSet<String> = resident.iter().cloned().collect();
-        let reason = self.explain(d, &best, &alts, &resident_set);
-        Ok(AdaptiveDecision {
-            model_id: first.model_id.clone(),
-            reason,
-            plan: best,
-            candidates,
-            preferred: d.preferred.clone(),
-        })
+            .filter(|m| self.models.contains_key(*m))
+            .cloned()
+            .collect()
     }
 
-    fn explain(
+    pub fn explain(
         &self,
         d: &StepDemand,
         best: &RoutePlan,
@@ -490,6 +396,158 @@ impl AdaptivePlanner {
             text.push_str(" (a smaller model: downgrades are allowed in settings)");
         }
         text
+    }
+}
+
+/// A router that assigns models to steps by minimizing the cost model.
+pub trait CostRouter: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn label(&self) -> &'static str;
+    fn description(&self) -> &'static str;
+    fn lookahead(&self) -> bool {
+        false
+    }
+    fn reorder_steps(&self) -> bool {
+        false
+    }
+    fn cost_model(&self) -> &CostModel;
+
+    fn plan(
+        &self,
+        steps: &[StepDemand],
+        resident: &[String],
+        fixed: Option<&HashMap<usize, String>>,
+    ) -> Result<RoutePlan, CoreError>;
+
+    fn decide(&self, steps: &[StepDemand], resident: &[String]) -> Result<Decision, CoreError> {
+        if steps.is_empty() {
+            return Err(CoreError::BadRequest("No steps to route".to_string()));
+        }
+        let best = self.plan(steps, resident, None)?;
+        let first = best
+            .choices
+            .first()
+            .ok_or_else(|| CoreError::BadRequest("Empty route plan".to_string()))?;
+        let d = &steps[0];
+        let mut alts: HashMap<String, RoutePlan> = HashMap::new();
+        for m in self.cost_model().eligible(d) {
+            if m == first.model_id {
+                alts.insert(m, best.clone());
+            } else {
+                let mut fixed = HashMap::new();
+                fixed.insert(0usize, m.clone());
+                if let Ok(p) = self.plan(steps, resident, Some(&fixed)) {
+                    alts.insert(m, p);
+                }
+            }
+        }
+
+        let best_total = best.total_s();
+        let mut candidates: Vec<RouteCandidate> = alts
+            .iter()
+            .map(|(m, p)| {
+                let pt = p.total_s();
+                let raw_score = if pt > 0.0 { best_total / pt } else { 1.0 };
+                let score = (raw_score.min(1.0) * 1000.0).round() / 1000.0;
+                RouteCandidate {
+                    model_id: m.clone(),
+                    score,
+                    est_s: Some((pt * 10.0).round() / 10.0),
+                    switches: Some(p.switches()),
+                    own: m == &d.preferred,
+                }
+            })
+            .collect();
+        candidates.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.model_id.cmp(&b.model_id))
+        });
+
+        let resident_set: HashSet<String> = resident.iter().cloned().collect();
+        let reason = self.cost_model().explain(d, &best, &alts, &resident_set);
+        Ok(Decision {
+            model_id: first.model_id.clone(),
+            reason,
+            plan: best,
+            candidates,
+            preferred: d.preferred.clone(),
+        })
+    }
+}
+
+/// Chooses each step's model and resident set by the cheapest cost for that step alone.
+#[derive(Debug, Clone)]
+pub struct GreedyRouter {
+    cost: CostModel,
+}
+
+impl GreedyRouter {
+    pub const NAME: &'static str = "greedy";
+    pub const LABEL: &'static str = "Greedy";
+    pub const DESCRIPTION: &'static str = "Picks the quickest model for each step on its own, counting load time. Agents never get a weaker model.";
+
+    pub fn new(models: HashMap<String, ModelCost>, budget_gb: f64, allow_downgrade: bool) -> Self {
+        Self {
+            cost: CostModel::new(models, budget_gb, allow_downgrade),
+        }
+    }
+
+    pub fn with_downgrade_penalty(mut self, penalty_s: f64) -> Self {
+        self.cost = self.cost.with_downgrade_penalty(penalty_s);
+        self
+    }
+}
+
+impl CostRouter for GreedyRouter {
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn label(&self) -> &'static str {
+        Self::LABEL
+    }
+
+    fn description(&self) -> &'static str {
+        Self::DESCRIPTION
+    }
+
+    fn cost_model(&self) -> &CostModel {
+        &self.cost
+    }
+
+    fn plan(
+        &self,
+        steps: &[StepDemand],
+        resident: &[String],
+        fixed: Option<&HashMap<usize, String>>,
+    ) -> Result<RoutePlan, CoreError> {
+        let mut held = self.cost.start(resident);
+        let mut choices = Vec::with_capacity(steps.len());
+        for (i, d) in steps.iter().enumerate() {
+            let fixed_opt = fixed.and_then(|f| f.get(&i)).map(|m| vec![m.clone()]);
+            let moves = self.cost.moves(d, &held, fixed_opt.as_deref());
+            let mut best: Option<(f64, BTreeSet<String>, PlanChoice)> = None;
+            for (cost, keep, choice) in moves {
+                let better = best
+                    .as_ref()
+                    .map(|(best_cost, _, _)| cost < *best_cost - EPS)
+                    .unwrap_or(true);
+                if better {
+                    best = Some((cost, keep, choice));
+                }
+            }
+            let Some((_, keep, choice)) = best else {
+                return Err(CoreError::BadRequest(format!(
+                    "No installed model fits the VRAM budget for \u{201c}{}\u{201d}",
+                    d.label
+                )));
+            };
+            held = keep;
+            choices.push(choice);
+        }
+        Ok(RoutePlan { choices })
     }
 }
 
@@ -590,7 +648,7 @@ pub fn simulate(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::routing::residency::{LruPolicy, WorkflowAwarePolicy};
+    use crate::routing::residency::LruPolicy;
 
     fn sample_costs() -> HashMap<String, ModelCost> {
         let mut m = HashMap::new();
@@ -656,39 +714,26 @@ mod tests {
     }
 
     #[test]
-    fn adaptive_avoids_ping_pong_switches() {
+    fn greedy_avoids_switch_when_resident_capable_model_is_faster() {
         let costs = sample_costs();
-        let sales = vec![
-            step(1, "Data Agent", "coding", 400.0),
-            step(2, "Analysis Agent", "reasoning", 400.0),
-            step(3, "Coding Agent", "coding", 400.0),
-            step(4, "Writing Agent", "coding", 400.0),
-        ];
-        let planner = AdaptivePlanner::new(costs.clone(), 6.4, false);
-        let plan = planner.plan(&sales, &["reasoning".into()], None).unwrap();
-        assert_eq!(
-            plan.models(),
-            vec!["reasoning", "reasoning", "coding", "coding"]
-        );
-        assert_eq!(plan.switches(), 1);
-        let own: Vec<String> = sales.iter().map(|s| s.preferred.clone()).collect();
+        let steps = vec![step(1, "Data Agent", "coding", 200.0)];
+        let router = GreedyRouter::new(costs.clone(), 6.4, false);
+        let plan = router.plan(&steps, &["reasoning".into()], None).unwrap();
+        assert_eq!(plan.models(), vec!["reasoning"]);
+        assert_eq!(plan.switches(), 0);
+        let own: Vec<String> = steps.iter().map(|s| s.preferred.clone()).collect();
         let static_plan =
-            simulate(&costs, &sales, &own, &["reasoning".into()], &LruPolicy, 6.4).unwrap();
-        assert_eq!(static_plan.switches(), 3);
-        assert!(plan.total_s() < static_plan.total_s() - 2.0);
+            simulate(&costs, &steps, &own, &["reasoning".into()], &LruPolicy, 6.4).unwrap();
+        assert_eq!(static_plan.switches(), 1);
+        assert!(plan.total_s() < static_plan.total_s());
     }
 
     #[test]
     fn decision_explains_and_ranks_candidates() {
         let costs = sample_costs();
-        let sales = vec![
-            step(1, "Data Agent", "coding", 400.0),
-            step(2, "Analysis Agent", "reasoning", 400.0),
-            step(3, "Coding Agent", "coding", 400.0),
-            step(4, "Writing Agent", "coding", 400.0),
-        ];
-        let d = AdaptivePlanner::new(costs, 6.4, false)
-            .decide(&sales, &["reasoning".into()])
+        let steps = vec![step(1, "Data Agent", "coding", 200.0)];
+        let d = GreedyRouter::new(costs, 6.4, false)
+            .decide(&steps, &["reasoning".into()])
             .unwrap();
         assert_eq!(d.model_id, "reasoning");
         assert_eq!(d.preferred, "coding");
@@ -699,30 +744,5 @@ mod tests {
         assert_eq!(d.candidates[0].model_id, "reasoning");
         assert_eq!(d.candidates[0].score, 1.0);
         assert!(d.candidates[1].own);
-    }
-
-    #[test]
-    fn workflow_policy_evicts_unused_first() {
-        let vram = |id: &str| match id {
-            "a" | "b" | "c" => 3.0,
-            _ => 0.0,
-        };
-        let mut last = HashMap::new();
-        last.insert("a".into(), 1.0);
-        last.insert("b".into(), 2.0);
-        let state = ResidencyState {
-            loaded: vec!["a".into(), "b".into()],
-            vram_of: &vram,
-            budget_gb: 8.0,
-            last_used: last,
-            upcoming: vec!["c".into(), "a".into(), "c".into()],
-            reload_s: HashMap::new(),
-            plan_known: true,
-        };
-        let victims = WorkflowAwarePolicy.victims("c", &state);
-        assert_eq!(
-            victims,
-            vec![("b".into(), "not needed again in this workflow".into())]
-        );
     }
 }

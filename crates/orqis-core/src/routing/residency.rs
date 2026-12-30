@@ -1,6 +1,12 @@
-use std::collections::{HashMap, HashSet};
+//! Built-in VRAM residency policies (`lru`, `static`) plus an extensible registry.
 
-pub const ALL_POLICIES: [&str; 3] = ["lru", "static", "workflow"];
+use orqis_protocol::ChoiceInfo;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, OnceLock, RwLock};
+use tracing::warn;
+
+pub const DEFAULT_POLICY: &str = "lru";
+pub const BUILTIN_POLICIES: [&str; 2] = ["lru", "static"];
 
 pub struct ResidencyState<'a> {
     pub loaded: Vec<String>,
@@ -123,92 +129,79 @@ impl ResidencyPolicy for StaticPolicy {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct WorkflowAwarePolicy;
+pub type PolicyBuilder = Arc<dyn Fn() -> Box<dyn ResidencyPolicy> + Send + Sync>;
 
-impl ResidencyPolicy for WorkflowAwarePolicy {
-    fn name(&self) -> &'static str {
-        "workflow"
+#[derive(Clone)]
+pub struct PolicyRegistration {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub builder: PolicyBuilder,
+}
+
+fn custom_policies() -> &'static RwLock<BTreeMap<String, PolicyRegistration>> {
+    static REG: OnceLock<RwLock<BTreeMap<String, PolicyRegistration>>> = OnceLock::new();
+    REG.get_or_init(|| RwLock::new(BTreeMap::new()))
+}
+
+pub fn register_policy(reg: PolicyRegistration) -> bool {
+    if BUILTIN_POLICIES.contains(&reg.id.as_str()) {
+        warn!(
+            "Ignoring residency policy plugin {:?}: the name is built in",
+            reg.id
+        );
+        return false;
     }
+    let mut map = custom_policies().write().unwrap_or_else(|e| e.into_inner());
+    map.insert(reg.id.clone(), reg);
+    true
+}
 
-    fn order(
-        &self,
-        _need: &str,
-        candidates: &[String],
-        state: &ResidencyState<'_>,
-    ) -> Vec<(String, String)> {
-        if !state.plan_known {
-            let mut ranked = candidates.to_vec();
-            ranked.sort_by(|a, b| {
-                let la = state.last_used.get(a).copied().unwrap_or(0.0);
-                let lb = state.last_used.get(b).copied().unwrap_or(0.0);
-                la.partial_cmp(&lb).unwrap_or(std::cmp::Ordering::Equal)
-            });
-            return ranked
-                .into_iter()
-                .map(|m| {
-                    (
-                        m,
-                        "least recently used (no plan to look ahead in yet)".to_string(),
-                    )
-                })
-                .collect();
-        }
+pub fn available_policies() -> Vec<PolicyRegistration> {
+    let mut out = vec![
+        PolicyRegistration {
+            id: "lru".to_string(),
+            label: "LRU".to_string(),
+            description: "Unloads the least recently used model first.".to_string(),
+            builder: Arc::new(|| Box::new(LruPolicy)),
+        },
+        PolicyRegistration {
+            id: "static".to_string(),
+            label: "Static".to_string(),
+            description: "Keeps only the model in use; unloads the others.".to_string(),
+            builder: Arc::new(|| Box::new(StaticPolicy)),
+        },
+    ];
+    let map = custom_policies().read().unwrap_or_else(|e| e.into_inner());
+    out.extend(map.values().cloned());
+    out
+}
 
-        let next_use = |m: &str| -> f64 {
-            state
-                .upcoming
-                .iter()
-                .position(|u| u == m)
-                .map(|idx| (idx + 1) as f64)
-                .unwrap_or(f64::INFINITY)
-        };
+pub fn policy_names() -> Vec<String> {
+    let mut names: Vec<String> = available_policies().into_iter().map(|p| p.id).collect();
+    names.sort();
+    names
+}
 
-        let mut ranked = candidates.to_vec();
-        ranked.sort_by(|a, b| {
-            let na = next_use(a);
-            let nb = next_use(b);
-            let ord_use = (-na)
-                .partial_cmp(&(-nb))
-                .unwrap_or(std::cmp::Ordering::Equal);
-            if ord_use != std::cmp::Ordering::Equal {
-                return ord_use;
-            }
-            let ra = state.reload_s.get(a).copied().unwrap_or(0.0);
-            let rb = state.reload_s.get(b).copied().unwrap_or(0.0);
-            let ord_rel = ra.partial_cmp(&rb).unwrap_or(std::cmp::Ordering::Equal);
-            if ord_rel != std::cmp::Ordering::Equal {
-                return ord_rel;
-            }
-            let la = state.last_used.get(a).copied().unwrap_or(0.0);
-            let lb = state.last_used.get(b).copied().unwrap_or(0.0);
-            la.partial_cmp(&lb).unwrap_or(std::cmp::Ordering::Equal)
-        });
-
-        ranked
-            .into_iter()
-            .map(|m| {
-                let k = next_use(&m);
-                let why = if k.is_infinite() {
-                    "not needed again in this workflow".to_string()
-                } else {
-                    let steps = k as usize;
-                    format!(
-                        "next needed {} step{} from now, later than the other loaded models",
-                        steps,
-                        if steps != 1 { "s" } else { "" }
-                    )
-                };
-                (m, why)
-            })
-            .collect()
-    }
+pub fn describe_policies() -> Vec<ChoiceInfo> {
+    available_policies()
+        .into_iter()
+        .map(|p| ChoiceInfo {
+            id: p.id,
+            label: p.label,
+            description: p.description,
+        })
+        .collect()
 }
 
 pub fn make_policy(name: &str) -> Box<dyn ResidencyPolicy> {
-    match name {
-        "static" => Box::new(StaticPolicy),
-        "workflow" => Box::new(WorkflowAwarePolicy),
-        _ => Box::new(LruPolicy),
+    let all = available_policies();
+    if let Some(found) = all.into_iter().find(|p| p.id == name) {
+        return (found.builder)();
     }
+    warn!(
+        "Residency policy {:?} is not installed; using {:?}",
+        name, DEFAULT_POLICY
+    );
+    Box::new(LruPolicy)
 }

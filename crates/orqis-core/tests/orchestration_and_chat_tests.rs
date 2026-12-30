@@ -15,11 +15,16 @@ use orqis_core::models::ModelRegistry;
 use orqis_core::orchestration::orchestrator::Orchestrator;
 use orqis_core::orchestration::scheduler::{blocked, next_step, run_order};
 use orqis_core::orchestration::workflow::{build_steps, new_workflow, ready_steps, sink_steps};
-use orqis_core::routing::adaptive_router::{
-    capability_of, simulate, AdaptivePlanner, ModelCost, StepDemand, PREFER_OWN_S,
-};
 use orqis_core::routing::chat_router::{classify, route_chat};
-use orqis_core::routing::residency::{make_policy, LruPolicy, StaticPolicy, WorkflowAwarePolicy};
+use orqis_core::routing::cost_model::{
+    capability_of, simulate, CostRouter, GreedyRouter, ModelCost, StepDemand, PREFER_OWN_S,
+};
+use orqis_core::routing::registry::{
+    describe as describe_routers, names as router_names, resolve as resolve_router,
+};
+use orqis_core::routing::residency::{
+    describe_policies, make_policy, policy_names, LruPolicy, StaticPolicy,
+};
 use orqis_core::routing::stats::{
     RoutingStats, ALPHA, DEFAULT_COMPLETION_TOKENS, DEFAULT_PROMPT_TOKENS,
 };
@@ -395,73 +400,74 @@ fn make_sample_model_costs() -> HashMap<String, ModelCost> {
 }
 
 // ===============================================================================================
-// 1. AdaptiveRouter, ResidencyPolicies & RoutingStats (`test_adaptive_router.py`)
+// 1. GreedyRouter, CostRouter Registry, ResidencyPolicies & RoutingStats (`test_routing.py`)
 // ===============================================================================================
 
 #[test]
-fn adaptive_router_plans_simulates_and_tracks_routing_stats() {
+fn greedy_router_plans_simulates_and_tracks_routing_stats() {
     assert!((capability_of(Some("1.7B"), None) - 1.7).abs() < 1e-6);
     assert!((capability_of(Some("4B"), None) - 4.0).abs() < 1e-6);
     assert!((capability_of(Some("8B"), None) - 8.0).abs() < 1e-6);
     assert!(capability_of(None, Some(4_000_000_000)) > 1.0);
 
+    // Registry exposes built-in routers & policies with descriptions, and falls back gracefully.
+    assert_eq!(router_names(), vec!["static", "greedy"]);
+    assert_eq!(describe_routers().len(), 2);
+    assert_eq!(resolve_router("static"), "static");
+    assert_eq!(resolve_router("greedy"), "greedy");
+    assert_eq!(resolve_router("adaptive"), "greedy");
+    assert_eq!(policy_names(), vec!["lru", "static"]);
+    assert_eq!(describe_policies().len(), 2);
+
     let costs = make_sample_model_costs();
-    let planner = AdaptivePlanner::new(costs.clone(), 8.0, false);
+    let router = GreedyRouter::new(costs.clone(), 8.0, false);
 
     let step_coding = StepDemand::new("s1", "Write code", "coding", "coding", 1000.0, 300.0);
     let step_reason = StepDemand::new("s2", "Analyze", "analysis", "reasoning", 2000.0, 500.0);
 
     // Eligible respects allow_downgrade=false
-    let elig_coding = planner.eligible(&step_coding);
+    let elig_coding = router.cost_model().eligible(&step_coding);
     assert!(elig_coding.contains(&"coding".to_string()));
     assert!(elig_coding.contains(&"reasoning".to_string()));
     assert!(!elig_coding.contains(&"small".to_string()));
 
-    // Optimal plan picks exact/fast models and respects PREFER_OWN_S
+    // Greedy plan picks fast models and respects PREFER_OWN_S
     const {
         assert!(PREFER_OWN_S > 0.0);
     }
-    let plan = planner
+    let plan = router
         .plan(&[step_coding.clone(), step_reason.clone()], &[], None)
         .unwrap();
     assert_eq!(plan.choices.len(), 2);
 
-    // Fixed assignment overrides planner choice
+    // Fixed assignment overrides router choice
     let mut fixed = HashMap::new();
     fixed.insert(0usize, "reasoning".to_string());
-    let fixed_plan = planner
+    let fixed_plan = router
         .plan(std::slice::from_ref(&step_coding), &[], Some(&fixed))
         .unwrap();
     assert_eq!(fixed_plan.choices[0].model_id, "reasoning");
 
     // Infeasible tight budget fails unless allow_downgrade = true
-    let tight = AdaptivePlanner::new(costs.clone(), 4.0, false);
+    let tight = GreedyRouter::new(costs.clone(), 4.0, false);
     assert!(tight
         .plan(std::slice::from_ref(&step_reason), &[], None)
         .is_err());
 
-    let downgraded = AdaptivePlanner::new(costs.clone(), 4.0, true).with_downgrade_penalty(1.5);
+    let downgraded = GreedyRouter::new(costs.clone(), 4.0, true).with_downgrade_penalty(1.5);
     let dg_plan = downgraded
         .plan(std::slice::from_ref(&step_reason), &[], None)
         .unwrap();
     assert_ne!(dg_plan.choices[0].model_id, "reasoning");
 
-    // Greedy & decide
-    let greedy = planner
-        .plan_greedy(
-            &[step_coding.clone(), step_reason.clone()],
-            &["coding".into()],
-        )
-        .unwrap();
-    assert_eq!(greedy.choices.len(), 2);
-
-    let decision = planner
+    // Decide explains choice and ranks candidates
+    let decision = router
         .decide(&[step_coding.clone(), step_reason.clone()], &[])
         .unwrap();
     assert_eq!(decision.preferred, "coding");
     assert!(!decision.candidates.is_empty());
 
-    // Simulate residency policies (Static, LRU, WorkflowAware)
+    // Simulate residency policies (Static, LRU)
     let assignment = vec![
         "coding".to_string(),
         "reasoning".to_string(),
@@ -482,7 +488,7 @@ fn adaptive_router_plans_simulates_and_tracks_routing_stats() {
     .unwrap();
     assert_eq!(static_sim.switches(), 3);
 
-    let wf_sim = simulate(
+    let lru_roomy = simulate(
         &costs,
         &[
             step_coding.clone(),
@@ -491,11 +497,11 @@ fn adaptive_router_plans_simulates_and_tracks_routing_stats() {
         ],
         &assignment,
         &[],
-        &WorkflowAwarePolicy,
+        &LruPolicy,
         12.0,
     )
     .unwrap();
-    assert!(wf_sim.switches() <= 2);
+    assert!(lru_roomy.switches() <= 2);
 
     // Constrained 7 GB budget must evict coding when reasoning (6.0) loads under LRU
     let lru_tight = simulate(
@@ -514,6 +520,7 @@ fn adaptive_router_plans_simulates_and_tracks_routing_stats() {
     assert!(lru_tight.choices.iter().any(|c| !c.evicted.is_empty()));
     assert_eq!(make_policy("static").name(), "static");
     assert_eq!(make_policy("lru").name(), "lru");
+    assert_eq!(make_policy("workflow").name(), "lru");
     assert_eq!(make_policy("unknown").name(), "lru");
 
     // RoutingStats EMA & persistence

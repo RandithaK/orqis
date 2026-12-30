@@ -1572,7 +1572,11 @@ async fn golden_orqis_fixture_roundtrip_and_crash_recovery() {
             .json()
             .await
             .expect("parse orchestration");
-        assert_eq!(orch["router"], "adaptive");
+        // Legacy saved router "adaptive" resolves cleanly to built-in default "greedy".
+        assert_eq!(orch["router"], "greedy");
+        assert_eq!(orch["residency_policy"], "lru");
+        assert!(orch["router_info"].as_array().is_some_and(|a| a.len() >= 2));
+        assert!(orch["policy_info"].as_array().is_some_and(|a| a.len() >= 2));
 
         let stats: Value = client
             .get(engine_g.url("/api/routing/stats"))

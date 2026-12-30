@@ -862,10 +862,14 @@ async fn routes_parity_exercises_all_84_http_routes() {
         StatusCode::OK
     );
 
-    assert_eq!(
-        srv.api(Method::GET, "/api/orchestration", None).await.0,
-        StatusCode::OK
-    );
+    let (orch_status, orch_body) = srv.api(Method::GET, "/api/orchestration", None).await;
+    assert_eq!(orch_status, StatusCode::OK);
+    assert!(orch_body["router_info"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|r| r["id"] == "greedy")));
+    assert!(orch_body["policy_info"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|p| p["id"] == "lru")));
     assert_eq!(
         srv.api(
             Method::PUT,

@@ -743,11 +743,22 @@ pub struct DeleteAgentResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChoiceInfo {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OrchestrationView {
     pub router: String,
     pub routers: Vec<String>,
+    #[serde(default)]
+    pub router_info: Vec<ChoiceInfo>,
     pub residency_policy: String,
     pub policies: Vec<String>,
+    #[serde(default)]
+    pub policy_info: Vec<ChoiceInfo>,
     pub preload: bool,
     pub allow_downgrade: bool,
     pub approvals: bool,

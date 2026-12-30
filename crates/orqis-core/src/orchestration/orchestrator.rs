@@ -8,8 +8,9 @@ use crate::history::{ConversationStore, MessagePatch, NewMessageFields};
 use crate::orchestration::scheduler::{blocked, next_step, run_order};
 use crate::orchestration::workflow::{new_workflow, now_secs, reset_step, sink_steps};
 use crate::routing::{
-    capability_of, make_policy, route_static, simulate, AdaptivePlanner, LruPolicy, ModelCost,
-    ResidencyPolicy, ResidencyState, RoutePlan, RoutingStats, StepDemand, ALL_POLICIES,
+    build_router, capability_of, describe_policies, describe_routers, get_router, make_policy,
+    policy_names, resolve_router, route_static, router_names, simulate, LruPolicy, ModelCost,
+    ResidencyPolicy, ResidencyState, RoutePlan, RoutingStats, StepDemand, STATIC_ROUTER,
 };
 use crate::traits::{ChatMessage, ChatParams, CoreError, ModelState};
 use orqis_protocol::{
@@ -30,7 +31,6 @@ use tracing::{error, warn};
 use uuid::Uuid;
 
 pub const FLUSH_EVERY: Duration = Duration::from_millis(80);
-pub const EXPOSED_ROUTERS: [&str; 2] = ["static", "adaptive"];
 
 #[derive(serde::Deserialize, Default)]
 #[serde(default)]
@@ -201,15 +201,26 @@ impl Orchestrator {
             .clone()
     }
 
+    pub fn router_name(&self) -> String {
+        resolve_router(&self.config().router)
+    }
+
     pub fn config_view(&self) -> OrchestrationView {
         let c = self.config();
-        let mut policies: Vec<String> = ALL_POLICIES.iter().map(|s| (*s).to_string()).collect();
-        policies.sort();
+        let router = resolve_router(&c.router);
+        let policy_name = self
+            .policy
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .name()
+            .to_string();
         OrchestrationView {
-            router: c.router,
-            routers: EXPOSED_ROUTERS.iter().map(|s| (*s).to_string()).collect(),
-            residency_policy: c.residency_policy,
-            policies,
+            router,
+            routers: router_names(),
+            router_info: describe_routers(),
+            residency_policy: policy_name,
+            policies: policy_names(),
+            policy_info: describe_policies(),
             preload: c.preload,
             allow_downgrade: c.allow_downgrade,
             approvals: c.approvals,
@@ -218,21 +229,21 @@ impl Orchestrator {
     }
 
     pub fn update_config(&self, patch: OrchestrationPatch) -> Result<OrchestrationView, CoreError> {
+        let available_routers = router_names();
         if let Some(ref r) = patch.router {
-            if !EXPOSED_ROUTERS.contains(&r.as_str()) {
+            if !available_routers.iter().any(|name| name == r) {
                 return Err(CoreError::BadRequest(format!(
                     "Unknown router; choose one of {}",
-                    EXPOSED_ROUTERS.join(", ")
+                    available_routers.join(", ")
                 )));
             }
         }
+        let available_policies = policy_names();
         if let Some(ref p) = patch.residency_policy {
-            if !ALL_POLICIES.contains(&p.as_str()) {
-                let mut sorted = ALL_POLICIES.to_vec();
-                sorted.sort();
+            if !available_policies.iter().any(|name| name == p) {
                 return Err(CoreError::BadRequest(format!(
                     "Unknown policy; choose one of {}",
-                    sorted.join(", ")
+                    available_policies.join(", ")
                 )));
             }
         }
@@ -702,6 +713,10 @@ impl Orchestrator {
         Ok(out)
     }
 
+    fn should_reorder(&self, cfg: &OrchestrationConfig) -> bool {
+        cfg.reorder_steps && get_router(&cfg.router).is_some_and(|r| r.reorder_steps)
+    }
+
     fn order_steps(&self, wf: &Workflow, first: Option<&WorkflowStep>) -> Vec<WorkflowStep> {
         let cfg = self.config();
         let current = self
@@ -709,7 +724,7 @@ impl Orchestrator {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        if cfg.router == "adaptive" && cfg.reorder_steps {
+        if self.should_reorder(&cfg) {
             let model_of = |s: &WorkflowStep| -> String {
                 self.agent_of(s)
                     .and_then(|a| self.own_model(&a))
@@ -728,7 +743,7 @@ impl Orchestrator {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        if cfg.router == "adaptive" && cfg.reorder_steps {
+        if self.should_reorder(&cfg) {
             let model_of = |s: &WorkflowStep| -> String {
                 self.agent_of(s)
                     .and_then(|a| self.own_model(&a))
@@ -755,34 +770,24 @@ impl Orchestrator {
         let resident = deps.models.loaded_ids();
         let budget = deps.models.vram_budget_gb();
         let cfg = self.config();
+        let router_name = resolve_router(&cfg.router);
         let own: Vec<String> = demands.iter().map(|d| d.preferred.clone()).collect();
         let baseline = match simulate(&costs, &demands, &own, &resident, &LruPolicy, budget) {
             Ok(p) => p,
             Err(_) => return json!({}),
         };
-        let chosen = match cfg.router.as_str() {
-            "adaptive" => {
-                match AdaptivePlanner::new(costs, budget, cfg.allow_downgrade)
-                    .plan(&demands, &resident, None)
-                {
-                    Ok(p) => p,
-                    Err(_) => return json!({}),
-                }
+        let chosen = if let Some(planner) =
+            build_router(&cfg.router, costs.clone(), budget, cfg.allow_downgrade)
+        {
+            match planner.plan(&demands, &resident, None) {
+                Ok(p) => p,
+                Err(_) => return json!({}),
             }
-            "greedy" => {
-                match AdaptivePlanner::new(costs, budget, cfg.allow_downgrade)
-                    .plan_greedy(&demands, &resident)
-                {
-                    Ok(p) => p,
-                    Err(_) => return json!({}),
-                }
-            }
-            _ => {
-                let policy = self.policy.read().unwrap_or_else(|e| e.into_inner());
-                match simulate(&costs, &demands, &own, &resident, policy.as_ref(), budget) {
-                    Ok(p) => p,
-                    Err(_) => return json!({}),
-                }
+        } else {
+            let policy = self.policy.read().unwrap_or_else(|e| e.into_inner());
+            match simulate(&costs, &demands, &own, &resident, policy.as_ref(), budget) {
+                Ok(p) => p,
+                Err(_) => return json!({}),
             }
         };
         let policy_name = self
@@ -792,7 +797,7 @@ impl Orchestrator {
             .name()
             .to_string();
         json!({
-            "router": cfg.router,
+            "router": router_name,
             "policy": policy_name,
             "plan": chosen.to_summary(),
             "baseline": baseline.to_summary(),
@@ -817,7 +822,12 @@ impl Orchestrator {
         let rest: Vec<WorkflowStep> = ordered.into_iter().skip(1).collect();
         let cfg = self.config();
 
-        if !matches!(cfg.router.as_str(), "adaptive" | "greedy") {
+        let Some(planner) = build_router(
+            &cfg.router,
+            self.model_costs(),
+            deps.models.vram_budget_gb(),
+            cfg.allow_downgrade,
+        ) else {
             let mut upcoming = Vec::with_capacity(rest.len());
             for s in &rest {
                 if let Ok(a) = self.agent_of(s) {
@@ -840,15 +850,10 @@ impl Orchestrator {
                 upcoming,
                 plan: None,
             });
-        }
+        };
 
-        let planner = AdaptivePlanner::new(
-            self.model_costs(),
-            deps.models.vram_budget_gb(),
-            cfg.allow_downgrade,
-        );
         let resident = deps.models.loaded_ids();
-        if cfg.router == "adaptive" {
+        if planner.lookahead() {
             let mut seq = Vec::with_capacity(1 + rest.len());
             seq.push(step.clone());
             seq.extend(rest);
@@ -1096,7 +1101,7 @@ impl Orchestrator {
             evicted,
             candidates: route.candidates.clone(),
             plan: route.plan.as_ref().map(RoutePlan::to_summary),
-            router: cfg.router,
+            router: resolve_router(&cfg.router),
             policy: policy_name,
         };
 
@@ -1242,21 +1247,28 @@ impl Orchestrator {
             ),
         );
 
-        if wf.estimate.get("router").and_then(Value::as_str) == Some("adaptive") {
-            if let (Some(p), Some(b)) = (wf.estimate.get("plan"), wf.estimate.get("baseline")) {
-                let p_sw = p.get("switches").and_then(Value::as_u64).unwrap_or(0);
-                let p_tot = p.get("total_s").and_then(Value::as_f64).unwrap_or(0.0);
-                let b_sw = b.get("switches").and_then(Value::as_u64).unwrap_or(0);
-                let b_tot = b.get("total_s").and_then(Value::as_f64).unwrap_or(0.0);
-                self.log_wf(
-                    &wf.id,
-                    "info",
-                    "Router",
-                    &format!(
-                        "Adaptive plan: {p_sw} model switch{}, ~{p_tot:.0}s expected (static routing: {b_sw} switches, ~{b_tot:.0}s)",
-                        if p_sw != 1 { "es" } else { "" }
-                    ),
-                );
+        if let Some(router_id) = wf.estimate.get("router").and_then(Value::as_str) {
+            if router_id != STATIC_ROUTER {
+                if let (Some(p), Some(b)) = (wf.estimate.get("plan"), wf.estimate.get("baseline")) {
+                    let p_sw = p.get("switches").and_then(Value::as_u64).unwrap_or(0);
+                    let p_tot = p.get("total_s").and_then(Value::as_f64).unwrap_or(0.0);
+                    let b_sw = b.get("switches").and_then(Value::as_u64).unwrap_or(0);
+                    let b_tot = b.get("total_s").and_then(Value::as_f64).unwrap_or(0.0);
+                    let mut chars = router_id.chars();
+                    let label = match chars.next() {
+                        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                        None => "Cost".to_string(),
+                    };
+                    self.log_wf(
+                        &wf.id,
+                        "info",
+                        "Router",
+                        &format!(
+                            "{label} plan: {p_sw} model switch{}, ~{p_tot:.0}s expected (static routing: {b_sw} switches, ~{b_tot:.0}s)",
+                            if p_sw != 1 { "es" } else { "" }
+                        ),
+                    );
+                }
             }
         }
         Ok(())
