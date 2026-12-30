@@ -572,7 +572,7 @@ fn tools_store_approval_queue_activity_cap_and_settings_patch(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn view_registry_instantiates_all_14_pages_cleanly(cx: &mut TestAppContext) {
+fn view_registry_instantiates_all_11_pages_cleanly(cx: &mut TestAppContext) {
     let stores = init_isolated_stores(cx);
     cx.update(|cx| {
         let registry = ViewRegistry::new(stores, cx);

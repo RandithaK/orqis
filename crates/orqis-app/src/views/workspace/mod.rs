@@ -32,12 +32,6 @@ use self::live_chat::{render_live_chat_thread, LiveChatState};
 use self::live_panel::{render_live_panel, LivePanelState};
 use crate::stores::{live_runs, AppStores, LiveRun, PageId, RunThreadMessage, WorkspaceMode};
 
-const TASK_SUGGESTIONS: &[&str] = &[
-    "Analyse sales.csv: find the fastest-growing regions, chart monthly revenue per region as trend.png and write a short report to report.md",
-    "Read the files in my workspace and write a one-page overview of what they contain to overview.md",
-    "Check data.csv for missing values and duplicates, and save a cleaned copy as data_clean.csv",
-];
-
 #[derive(Clone, PartialEq, Eq)]
 enum RenameTarget {
     Header,
@@ -52,7 +46,6 @@ pub struct WorkspaceView {
     live_panel: LivePanelState,
 
     sidebar_open: bool,
-    inspector_open: bool,
     sidebar_project_menu_open: bool,
 
     search_input: Option<Entity<InputState>>,
@@ -88,7 +81,6 @@ impl WorkspaceView {
             execution_plan: ExecutionPlanState::default(),
             live_panel: LivePanelState::new(),
             sidebar_open: true,
-            inspector_open: true,
             sidebar_project_menu_open: false,
             search_input: None,
             rename_input: None,
@@ -993,9 +985,10 @@ impl WorkspaceView {
                 );
         }
 
+        let side_panel_open = self.stores.app.read(cx).side_panel;
         right_actions = right_actions.child(
             Button::new("hdr-toggle-inspector")
-                .variant(if self.inspector_open {
+                .variant(if side_panel_open {
                     ButtonVariant::Soft
                 } else {
                     ButtonVariant::Secondary
@@ -1004,7 +997,9 @@ impl WorkspaceView {
                 .icon(OrqisIcon::Activity)
                 .icon_only(true)
                 .on_click(cx.listener(|view, _, _, cx| {
-                    view.inspector_open = !view.inspector_open;
+                    view.stores.app.update(cx, |app, cx| {
+                        app.toggle_side_panel(cx);
+                    });
                     cx.notify();
                 })),
         );
@@ -1291,43 +1286,6 @@ impl WorkspaceView {
                 .into_any_element()
         };
 
-        let mut chips = div()
-            .mt_5()
-            .flex()
-            .w_full()
-            .max_w(px(600.0))
-            .flex_col()
-            .gap_2();
-
-        for (ix, task) in TASK_SUGGESTIONS.iter().enumerate() {
-            let prompt = (*task).to_string();
-            let st = self.stores.clone();
-            chips = chips.child(
-                div()
-                    .id(ElementId::Name(SharedString::from(format!(
-                        "task-starter-{ix}"
-                    ))))
-                    .cursor(CursorStyle::PointingHand)
-                    .rounded(px(12.0))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.surface)
-                    .px_4()
-                    .py(px(10.0))
-                    .text_left()
-                    .text_size(px(13.0))
-                    .text_color(theme.text)
-                    .hover(|s| {
-                        s.border_color(theme.brand.opacity(0.45))
-                            .bg(theme.brand_soft.opacity(0.4))
-                    })
-                    .on_click(move |_, _, cx| {
-                        live_runs::start_run(prompt.clone(), Vec::new(), None, &st, cx);
-                    })
-                    .child(*task),
-            );
-        }
-
         div()
             .min_h_0()
             .flex_1()
@@ -1337,26 +1295,14 @@ impl WorkspaceView {
             .justify_center()
             .px_6()
             .py_8()
-            .child(logo_mark(px(44.0), theme.brand))
             .child(
                 div()
-                    .mt_3()
-                    .text_size(px(19.0))
+                    .text_size(px(24.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.text)
-                    .child("Give the agents a task"),
-            )
-            .child(
-                div()
-                    .mt_1()
-                    .max_w(px(460.0))
-                    .text_center()
-                    .text_size(px(13.0))
-                    .text_color(theme.muted)
-                    .child("A planner splits it into steps, specialised agents do each one with tools, and you approve anything that writes files."),
+                    .child("What should the agents work on?"),
             )
             .child(folder_line)
-            .child(chips)
             .into_any_element()
     }
 }
@@ -1511,7 +1457,7 @@ impl Render for WorkspaceView {
             .child(thread_el)
             .child(composer_el);
 
-        let inspector_el = if self.inspector_open {
+        let inspector_el = if self.stores.app.read(cx).side_panel {
             Some(render_live_panel(
                 &self.live_panel,
                 &stores,

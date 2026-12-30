@@ -327,7 +327,7 @@ fn journey_01_live_ws_hello_and_initial_store_hydrate(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn journey_02_studio_app_renders_and_navigates_all_14_pages_without_demo_mode(
+fn journey_02_studio_app_renders_and_navigates_all_11_pages_without_demo_mode(
     cx: &mut TestAppContext,
 ) {
     let backend = TestBackend::start(HarnessOptions::default());
@@ -356,8 +356,7 @@ fn journey_02_studio_app_renders_and_navigates_all_14_pages_without_demo_mode(
             let views = studio_view.read(cx).views().clone();
             let active = views.view_for(page, cx);
             match (page, active) {
-                (PageId::Home, ActiveViewEntity::Home(_))
-                | (PageId::Workspace, ActiveViewEntity::Workspace(_))
+                (PageId::Workspace, ActiveViewEntity::Workspace(_))
                 | (PageId::Assistant, ActiveViewEntity::Assistant(_))
                 | (PageId::Images, ActiveViewEntity::Images(_))
                 | (PageId::Projects, ActiveViewEntity::Projects(_))
@@ -367,9 +366,7 @@ fn journey_02_studio_app_renders_and_navigates_all_14_pages_without_demo_mode(
                 | (PageId::Resources, ActiveViewEntity::Resources(_))
                 | (PageId::Tools, ActiveViewEntity::Tools(_))
                 | (PageId::History, ActiveViewEntity::History(_))
-                | (PageId::Settings, ActiveViewEntity::Settings(_))
-                | (PageId::Automations | PageId::Integrations, ActiveViewEntity::ComingSoon(_)) => {
-                }
+                | (PageId::Settings, ActiveViewEntity::Settings(_)) => {}
                 _ => panic!("ViewRegistry returned mismatched view for {page:?}"),
             }
 

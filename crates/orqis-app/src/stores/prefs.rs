@@ -10,6 +10,8 @@ use super::app::ThemePref;
 pub struct UiPrefs {
     pub theme: ThemePref,
     pub active_project_id: Option<String>,
+    pub side_panel: bool,
+    pub studio_nav_open: bool,
 }
 
 pub fn ui_prefs_path() -> PathBuf {

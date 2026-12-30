@@ -9,101 +9,89 @@ use super::prefs;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PageId {
-    Home,
     #[default]
     Workspace,
     Assistant,
     Images,
     Projects,
-    Agents,
+    History,
     Models,
+    Agents,
+    Tools,
     Orchestration,
     Resources,
-    Tools,
-    History,
     Settings,
-    Automations,
-    Integrations,
 }
 
 impl PageId {
-    pub const ALL: [Self; 14] = [
-        Self::Home,
+    pub const ALL: [Self; 11] = [
         Self::Workspace,
         Self::Assistant,
         Self::Images,
         Self::Projects,
-        Self::Agents,
+        Self::History,
         Self::Models,
+        Self::Agents,
+        Self::Tools,
         Self::Orchestration,
         Self::Resources,
-        Self::Tools,
-        Self::History,
         Self::Settings,
-        Self::Automations,
-        Self::Integrations,
     ];
 
     pub const fn slug(self) -> &'static str {
         match self {
-            Self::Home => "home",
             Self::Workspace => "workspace",
             Self::Assistant => "assistant",
             Self::Images => "images",
             Self::Projects => "projects",
-            Self::Agents => "agents",
+            Self::History => "history",
             Self::Models => "models",
+            Self::Agents => "agents",
+            Self::Tools => "tools",
             Self::Orchestration => "orchestration",
             Self::Resources => "resources",
-            Self::Tools => "tools",
-            Self::History => "history",
             Self::Settings => "settings",
-            Self::Automations => "automations",
-            Self::Integrations => "integrations",
         }
     }
 
     pub fn from_slug(slug: &str) -> Option<Self> {
         match slug {
-            "home" => Some(Self::Home),
-            "workspace" => Some(Self::Workspace),
+            "workspace" | "chat" => Some(Self::Workspace),
             "assistant" => Some(Self::Assistant),
             "images" => Some(Self::Images),
             "projects" => Some(Self::Projects),
-            "agents" => Some(Self::Agents),
+            "history" => Some(Self::History),
             "models" => Some(Self::Models),
+            "agents" => Some(Self::Agents),
+            "tools" => Some(Self::Tools),
             "orchestration" => Some(Self::Orchestration),
             "resources" => Some(Self::Resources),
-            "tools" => Some(Self::Tools),
-            "history" => Some(Self::History),
             "settings" => Some(Self::Settings),
-            "automations" => Some(Self::Automations),
-            "integrations" => Some(Self::Integrations),
             _ => None,
         }
     }
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Home => "Home",
-            Self::Workspace => "Workspace",
+            Self::Workspace => "Chat",
             Self::Assistant => "Assistant",
             Self::Images => "Images",
             Self::Projects => "Projects",
-            Self::Agents => "Agents",
+            Self::History => "History",
             Self::Models => "Models",
+            Self::Agents => "Agents",
+            Self::Tools => "Tools",
             Self::Orchestration => "Orchestration",
             Self::Resources => "Resources",
-            Self::Tools => "Tools",
-            Self::History => "History",
             Self::Settings => "Settings",
-            Self::Automations => "Automations",
-            Self::Integrations => "Integrations",
         }
     }
 
-    pub const fn is_coming_soon(self) -> bool {
-        matches!(self, Self::Automations | Self::Integrations)
+    pub const fn is_studio_page(self) -> bool {
+        matches!(
+            self,
+            Self::Models | Self::Agents | Self::Tools | Self::Orchestration | Self::Resources
+        )
     }
 }
 
@@ -144,6 +132,8 @@ pub struct AppStore {
     pub theme: ThemePref,
     pub toasts: Vec<ToastItem>,
     pub sidebar_collapsed: bool,
+    pub side_panel: bool,
+    pub studio_nav_open: bool,
     pub vram_limit_gb: f64,
     pub ram_limit_gb: f64,
     next_toast_seq: u64,
@@ -163,6 +153,8 @@ impl AppStore {
             theme: loaded.theme,
             toasts: Vec::new(),
             sidebar_collapsed: false,
+            side_panel: loaded.side_panel,
+            studio_nav_open: loaded.studio_nav_open,
             vram_limit_gb: 8.0,
             ram_limit_gb: 32.0,
             next_toast_seq: 1,
@@ -190,6 +182,21 @@ impl AppStore {
             self.sidebar_collapsed = collapsed;
             cx.notify();
         }
+    }
+
+    pub fn toggle_side_panel(&mut self, cx: &mut Context<Self>) {
+        self.side_panel = !self.side_panel;
+        let val = self.side_panel;
+        prefs::update_ui_prefs(|p| p.side_panel = val);
+        cx.notify();
+    }
+
+    pub fn toggle_studio_nav(&mut self, cx: &mut Context<Self>) {
+        let effective = self.studio_nav_open || self.page.is_studio_page();
+        self.studio_nav_open = !effective;
+        let val = self.studio_nav_open;
+        prefs::update_ui_prefs(|p| p.studio_nav_open = val);
+        cx.notify();
     }
 
     pub fn set_theme(&mut self, theme: ThemePref, cx: &mut Context<Self>) {

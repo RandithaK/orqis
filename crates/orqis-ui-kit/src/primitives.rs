@@ -924,14 +924,16 @@ impl RenderOnce for PageHeader {
         div()
             .mb_6()
             .flex()
-            .items_end()
+            .items_center()
             .justify_between()
             .gap_4()
             .child(
                 div()
+                    .min_w_0()
                     .child(
                         div()
-                            .text_size(px(24.0))
+                            .truncate()
+                            .text_size(px(22.0))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme.text)
                             .child(self.title),
@@ -939,8 +941,8 @@ impl RenderOnce for PageHeader {
                     .when_some(self.subtitle, |el, sub| {
                         el.child(
                             div()
-                                .mt_1()
-                                .text_size(px(13.5))
+                                .mt(px(2.0))
+                                .text_size(px(13.0))
                                 .text_color(theme.muted)
                                 .child(sub),
                         )

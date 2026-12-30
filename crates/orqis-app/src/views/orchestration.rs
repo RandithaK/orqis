@@ -320,18 +320,16 @@ fn fmt_tokens_short(tokens: u64) -> String {
 
 fn router_hint(router: &str) -> &'static str {
     match router {
-        "adaptive" => {
-            "Plans every remaining step at once. May run a step on a more capable already-loaded model when quicker than switching."
+        "greedy" => {
+            "Picks the quickest model for each step on its own, counting load time. Agents never get a weaker model."
         }
-        _ => "Every step runs on its agent's own model.",
+        "static" => "Every step runs on its agent's own model.",
+        _ => "Cost-based workflow router.",
     }
 }
 
 fn residency_hint(policy: &str) -> &'static str {
     match policy {
-        "workflow" => {
-            "Unloads models the plan no longer needs, then the one needed furthest in the future."
-        }
         "static" => "Keeps only the model in use; unloads the others.",
         _ => "Unloads the least recently used model first.",
     }
@@ -491,15 +489,41 @@ fn render_policy_bar(
         let preload_view = cx.entity().clone();
         let approvals_view = cx.entity().clone();
 
-        let router_options = vec![
-            SegmentedOption::new("adaptive".to_string(), "Adaptive"),
-            SegmentedOption::new("static".to_string(), "Agent's own model"),
-        ];
-        let residency_options = vec![
-            SegmentedOption::new("workflow".to_string(), "Workflow-aware"),
-            SegmentedOption::new("lru".to_string(), "LRU"),
-            SegmentedOption::new("static".to_string(), "Static"),
-        ];
+        let router_options: Vec<SegmentedOption<String>> = if cfg.router_info.is_empty() {
+            vec![
+                SegmentedOption::new("greedy".to_string(), "Greedy"),
+                SegmentedOption::new("static".to_string(), "Agent's own model"),
+            ]
+        } else {
+            cfg.router_info
+                .iter()
+                .map(|r| SegmentedOption::new(r.id.clone(), r.label.clone()))
+                .collect()
+        };
+        let router_desc = cfg
+            .router_info
+            .iter()
+            .find(|r| r.id == router_val)
+            .map(|r| r.description.clone())
+            .unwrap_or_else(|| router_hint(&router_val).to_string());
+
+        let residency_options: Vec<SegmentedOption<String>> = if cfg.policy_info.is_empty() {
+            vec![
+                SegmentedOption::new("lru".to_string(), "LRU"),
+                SegmentedOption::new("static".to_string(), "Static"),
+            ]
+        } else {
+            cfg.policy_info
+                .iter()
+                .map(|p| SegmentedOption::new(p.id.clone(), p.label.clone()))
+                .collect()
+        };
+        let residency_desc = cfg
+            .policy_info
+            .iter()
+            .find(|p| p.id == residency_val)
+            .map(|p| p.description.clone())
+            .unwrap_or_else(|| residency_hint(&residency_val).to_string());
 
         Card::new().mb_5().child(header).child(
             div()
@@ -512,35 +536,27 @@ fn render_policy_bar(
                 .pt_4()
                 .child(
                     div().w(px(290.0)).child(
-                        Field::new("Model routing")
-                            .hint(router_hint(&router_val))
-                            .child(
-                                Segmented::new("orch-router-seg", router_options, router_val)
-                                    .size(ButtonSize::Sm)
-                                    .on_change(move |val, _, cx| {
-                                        router_view.update(cx, |this, cx| {
-                                            this.save_orchestration(
-                                                OrchestrationPatch {
-                                                    router: Some(val),
-                                                    ..Default::default()
-                                                },
-                                                cx,
-                                            );
-                                        });
-                                    }),
-                            ),
+                        Field::new("Model routing").hint(router_desc).child(
+                            Segmented::new("orch-router-seg", router_options, router_val)
+                                .size(ButtonSize::Sm)
+                                .on_change(move |val, _, cx| {
+                                    router_view.update(cx, |this, cx| {
+                                        this.save_orchestration(
+                                            OrchestrationPatch {
+                                                router: Some(val),
+                                                ..Default::default()
+                                            },
+                                            cx,
+                                        );
+                                    });
+                                }),
+                        ),
                     ),
                 )
                 .child(
                     div().w(px(300.0)).child(
-                        Field::new("Residency policy")
-                            .hint(residency_hint(&residency_val))
-                            .child(
-                                Segmented::new(
-                                    "orch-residency-seg",
-                                    residency_options,
-                                    residency_val,
-                                )
+                        Field::new("Residency policy").hint(residency_desc).child(
+                            Segmented::new("orch-residency-seg", residency_options, residency_val)
                                 .size(ButtonSize::Sm)
                                 .on_change(move |val, _, cx| {
                                     residency_view.update(cx, |this, cx| {
@@ -553,7 +569,7 @@ fn render_policy_bar(
                                         );
                                     });
                                 }),
-                            ),
+                        ),
                     ),
                 )
                 .child(
@@ -1331,11 +1347,15 @@ fn render_plan_vs_actual_card(
     models: &[ModelView],
     theme: &OrqisTheme,
 ) -> Card {
-    let adaptive = est.router == "adaptive";
-    let router_title = match est.router.as_str() {
-        "adaptive" => "Adaptive plan",
-        "greedy" => "Greedy plan",
-        _ => "Static plan",
+    let cost_based = est.router != "static";
+    let router_title = if est.router == "static" {
+        "Static plan".to_string()
+    } else {
+        let mut chars = est.router.chars();
+        match chars.next() {
+            Some(first) => format!("{}{} plan", first.to_uppercase(), chars.as_str()),
+            None => "Cost plan".to_string(),
+        }
     };
 
     let rows = [
@@ -1446,7 +1466,7 @@ fn render_plan_vs_actual_card(
                     .child(div().size(px(8.0)).rounded(px(2.0)).bg(theme.warn))
                     .child("Switching models"),
             )
-            .when(adaptive && saved.abs() >= 0.5, |el| {
+            .when(cost_based && saved.abs() >= 0.5, |el| {
                 el.child(
                     div()
                         .ml_auto()
@@ -1865,7 +1885,7 @@ impl Render for OrchestrationView {
             .count();
         let switch_time: f64 = decisions.iter().filter_map(|d| d.switch_sec).sum();
         let switch_sub = match &run.estimate {
-            Some(est) if est.router == "adaptive" => est.actual.as_ref().map(|act| {
+            Some(est) if est.router != "static" => est.actual.as_ref().map(|act| {
                 format!(
                     "{switch_time:.1}s loading · {} during steps vs {} static",
                     act.switches, est.baseline.switches

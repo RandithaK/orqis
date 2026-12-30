@@ -287,7 +287,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::stores::{LiveRun, NoopHostBridge, PageId, WorkspaceMode};
+    use crate::stores::{LiveRun, NoopHostBridge, PageId};
 
     fn make_test_stores(cx: &mut App) -> AppStores {
         let tmp = std::env::temp_dir().join("orqis-shell-test-prefs.json");
@@ -301,14 +301,14 @@ mod tests {
     }
 
     #[gpui::test]
-    fn studio_app_instantiates_and_renders_all_14_pages_banner_and_approval_dialog(
+    fn studio_app_instantiates_and_renders_all_11_pages_banner_and_approval_dialog(
         cx: &mut TestAppContext,
     ) {
         cx.background_executor.allow_parking();
         let stores = cx.update(make_test_stores);
         let (_view, visual_cx) = cx.add_window_view(|_, cx| StudioApp::new(stores.clone(), cx));
 
-        // Render every single one of the 14 PageIds.
+        // Render every single one of the 11 PageIds.
         for page in PageId::ALL {
             visual_cx.update(|window, cx| {
                 stores.app.update(cx, |app, cx| {
@@ -474,59 +474,20 @@ mod tests {
         );
 
         let stores = cx.update(make_test_stores);
-        let titlebar = TitleBar::new(stores.clone());
 
         cx.update(|cx| {
-            stores
-                .app
-                .update(cx, |app, cx| app.set_page(PageId::Models, cx));
-            assert_eq!(titlebar.breadcrumb_parts(cx), ("Models".into(), None));
+            assert_eq!(PageId::ALL.len(), 11);
+            assert_eq!(PageId::Workspace.label(), "Chat");
+            assert!(PageId::Models.is_studio_page());
+            assert!(!PageId::Workspace.is_studio_page());
 
-            stores
-                .app
-                .update(cx, |app, cx| app.set_page(PageId::Workspace, cx));
-            stores.connection.update(cx, |conn, cx| {
-                conn.status = ConnectionStatus::Live;
-                cx.notify();
-            });
-            stores.chat.update(cx, |c, cx| {
-                c.title = "Quarterly analysis".to_string();
-                cx.notify();
-            });
-            assert_eq!(
-                titlebar.breadcrumb_parts(cx),
-                ("Workspace".into(), Some("Quarterly analysis".into()))
-            );
+            assert!(!stores.app.read(cx).side_panel);
+            stores.app.update(cx, |app, cx| app.toggle_side_panel(cx));
+            assert!(stores.app.read(cx).side_panel);
 
-            stores.run.update(cx, |r, cx| {
-                r.set_mode(WorkspaceMode::Autonomous, cx);
-                r.active_run_id = Some("run-1".to_string());
-                r.runs.insert(
-                    "run-1".to_string(),
-                    LiveRun {
-                        id: "run-1".to_string(),
-                        title: "Multi-agent brief".to_string(),
-                        prompt: "Write brief".to_string(),
-                        steps: Vec::new(),
-                        status: RunStatus::Done,
-                        elapsed: 2.0,
-                        artifacts: Vec::new(),
-                        started_at: "10:00".to_string(),
-                        conversation_id: "conv-1".to_string(),
-                        message_id: "msg-1".to_string(),
-                        error: None,
-                        final_output: String::new(),
-                        created_ts: 1.0,
-                        finished_ts: None,
-                        plan_sec: None,
-                        estimate: None,
-                    },
-                );
-            });
-            assert_eq!(
-                titlebar.breadcrumb_parts(cx),
-                ("Workspace".into(), Some("Multi-agent brief".into()))
-            );
+            assert!(!stores.app.read(cx).studio_nav_open);
+            stores.app.update(cx, |app, cx| app.toggle_studio_nav(cx));
+            assert!(stores.app.read(cx).studio_nav_open);
         });
     }
 
