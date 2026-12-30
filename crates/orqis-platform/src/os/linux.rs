@@ -21,9 +21,10 @@ use sysinfo::{Components, CpuRefreshKind, RefreshKind, System};
 use tracing::{debug, info};
 
 use crate::{
-    ChildGuard, ControlInfo, DesktopAction, DesktopBackend, DesktopInspectResult, GpuBackend,
-    GpuInfo, GpuProcess, GpuReading, InstalledApp, NullGpu, PlatformError, ValidatedControl,
-    WindowSummary,
+    browser_profile_from_local_state, is_allowed_document_ext, is_valid_http_url, ChildGuard,
+    ControlInfo, DesktopAction, DesktopBackend, DesktopInspectResult, DesktopLaunchOptions,
+    GpuBackend, GpuInfo, GpuProcess, GpuReading, InstalledApp, NullGpu, PlatformError,
+    ValidatedControl, WindowSummary,
 };
 
 const GB: f64 = 1_073_741_824.0;
@@ -459,12 +460,7 @@ impl LinuxDesktopBackend {
             ));
         }
 
-        if is_restricted_browser(pid, &wm_class) {
-            return Err(PlatformError::PermissionDenied(
-                "Use the paired browser tools for Chrome or Edge".to_string(),
-            ));
-        }
-
+        // Browsers can be driven via desktop automation when the extension is not connected.
         let state_out =
             run_cmd_capture("xprop", &["-id", &hex_id, "_NET_WM_STATE"]).unwrap_or_default();
         let mut minimized = state_out.contains("_NET_WM_STATE_HIDDEN");
@@ -616,17 +612,30 @@ impl DesktopBackend for LinuxDesktopBackend {
     }
 
     fn launch_app(&self, app: &str) -> Result<u32, PlatformError> {
+        self.launch_app_with_options(app, DesktopLaunchOptions::default())
+    }
+
+    fn launch_app_with_options(
+        &self,
+        app: &str,
+        options: DesktopLaunchOptions,
+    ) -> Result<u32, PlatformError> {
         let trimmed = app.trim();
         if !is_valid_app_query(trimmed) {
             return Err(PlatformError::Other(
                 "Supply one application name or executable path, without arguments".to_string(),
             ));
         }
+        if options.file.is_some() && options.url.is_some() {
+            return Err(PlatformError::Other(
+                "Open either a file or a url, not both".to_string(),
+            ));
+        }
 
         let entries = Self::scan_desktop_entries();
         let lower = trimmed.to_lowercase();
 
-        let (exe, args): (String, Vec<String>) = if let Some(found) = entries.iter().find(|e| {
+        let (exe, mut args): (String, Vec<String>) = if let Some(found) = entries.iter().find(|e| {
             e.app.eq_ignore_ascii_case(trimmed)
                 || e.desktop_stem.eq_ignore_ascii_case(trimmed)
                 || Path::new(&e.exec_path)
@@ -654,6 +663,44 @@ impl DesktopBackend for LinuxDesktopBackend {
                 "Application not found: {trimmed}"
             )));
         };
+
+        let exe_name = Path::new(&exe)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let is_browser = exe_name.contains("chrome")
+            || exe_name.contains("chromium")
+            || exe_name.contains("edge");
+        if is_browser {
+            if let Some(profile) = linux_browser_profile(&exe_name) {
+                args.push(format!("--profile-directory={profile}"));
+            }
+        }
+        if let Some(ref url) = options.url {
+            if !is_browser || !is_valid_http_url(url) {
+                return Err(PlatformError::Other(
+                    "Only chrome or edge can open a web address, and it must be http(s)"
+                        .to_string(),
+                ));
+            }
+            args.push(url.clone());
+        }
+        if let Some(ref file) = options.file {
+            let target = Path::new(file);
+            if !target.is_absolute() || !target.exists() {
+                return Err(PlatformError::NotFound(
+                    "File not found; give its full path".to_string(),
+                ));
+            }
+            let target = fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+            if target.is_file() && !is_allowed_document_ext(&target) {
+                return Err(PlatformError::PermissionDenied(
+                    "Only documents and images can be opened this way".to_string(),
+                ));
+            }
+            args.push(target.to_string_lossy().into_owned());
+        }
 
         let mut cmd = Command::new(&exe);
         if !args.is_empty() {
@@ -842,15 +889,23 @@ impl DesktopBackend for LinuxDesktopBackend {
         let win = self.resolve_window(window_id, false)?;
         let bounds = Self::window_bounds(&win.window_id)?;
 
-        let snapshot_id = match &action {
-            DesktopAction::Click { snapshot_id, .. }
-            | DesktopAction::Type { snapshot_id, .. }
-            | DesktopAction::ClickCoordinate { snapshot_id, .. }
-            | DesktopAction::Hotkey { snapshot_id, .. }
-            | DesktopAction::Scroll { snapshot_id, .. } => snapshot_id.as_str(),
-        };
-
+        let snapshot_id = action.snapshot_id();
         let snapshot = self.validate_snapshot(&win.window_id, snapshot_id, &win.title, bounds)?;
+
+        if let DesktopAction::ReadText { element_id, .. } = &action {
+            let Some(control) = snapshot.controls.get(element_id) else {
+                return Err(PlatformError::NotFound(
+                    "Unknown control; inspect the window again".to_string(),
+                ));
+            };
+            if is_password_control(control) {
+                return Err(PlatformError::PermissionDenied(
+                    "Password fields are never read".to_string(),
+                ));
+            }
+            // Read-only: keep snapshot valid and return control text.
+            return Ok(truncate_chars(&control.name, 4000));
+        }
 
         if which_exe("xdotool").is_none() {
             return Err(PlatformError::Unsupported(
@@ -895,16 +950,44 @@ impl DesktopBackend for LinuxDesktopBackend {
             })
         };
 
-        match action {
-            DesktopAction::Click { element_id, .. } => {
-                let Some(control) = snapshot.controls.get(&element_id) else {
+        let resolve_target_point = |element_id: Option<&str>,
+                                    x: Option<i32>,
+                                    y: Option<i32>|
+         -> Result<(i32, i32), PlatformError> {
+            if let Some(eid) = element_id {
+                let Some(control) = snapshot.controls.get(eid) else {
                     return Err(PlatformError::NotFound(
                         "Unknown control; inspect the window again".to_string(),
                     ));
                 };
                 let [l, t, r, b] = control.bounds;
-                let cx = (l + r) / 2;
-                let cy = (t + b) / 2;
+                return Ok(((l + r) / 2, (t + b) / 2));
+            }
+            if let (Some(px), Some(py)) = (x, y) {
+                if px < 0 || py < 0 || px >= snapshot.width as i32 || py >= snapshot.height as i32 {
+                    return Err(PlatformError::Other(
+                        "Coordinates are outside the screenshot".to_string(),
+                    ));
+                }
+                let [l, t, r, b] = snapshot.bounds;
+                let sx = l
+                    + ((f64::from(px) * f64::from(r - l)) / f64::from(snapshot.width)).round()
+                        as i32;
+                let sy = t
+                    + ((f64::from(py) * f64::from(b - t)) / f64::from(snapshot.height)).round()
+                        as i32;
+                return Ok((sx, sy));
+            }
+            Err(PlatformError::Other(
+                "Give an element_id or screenshot coordinates".to_string(),
+            ))
+        };
+
+        match action {
+            DesktopAction::Click { element_id, .. }
+            | DesktopAction::Invoke { element_id, .. }
+            | DesktopAction::Select { element_id, .. } => {
+                let (cx, cy) = resolve_target_point(Some(&element_id), None, None)?;
                 exec_input(&[
                     "mousemove",
                     "--sync",
@@ -914,6 +997,37 @@ impl DesktopBackend for LinuxDesktopBackend {
                     "1",
                 ])?;
             }
+            DesktopAction::DoubleClick {
+                element_id, x, y, ..
+            } => {
+                let (cx, cy) = resolve_target_point(element_id.as_deref(), x, y)?;
+                exec_input(&[
+                    "mousemove",
+                    "--sync",
+                    &cx.to_string(),
+                    &cy.to_string(),
+                    "click",
+                    "--repeat",
+                    "2",
+                    "--delay",
+                    "50",
+                    "1",
+                ])?;
+            }
+            DesktopAction::RightClick {
+                element_id, x, y, ..
+            } => {
+                let (cx, cy) = resolve_target_point(element_id.as_deref(), x, y)?;
+                exec_input(&[
+                    "mousemove",
+                    "--sync",
+                    &cx.to_string(),
+                    &cy.to_string(),
+                    "click",
+                    "3",
+                ])?;
+            }
+            DesktopAction::ReadText { .. } => unreachable!(),
             DesktopAction::Type {
                 element_id, text, ..
             } => {
@@ -929,8 +1043,7 @@ impl DesktopBackend for LinuxDesktopBackend {
                 }
                 if !is_editable_role(&control.role) {
                     return Err(PlatformError::Other(
-                        "This control is not an editable field; use a grounded visual action"
-                            .to_string(),
+                        "This control is not an editable field; use type_text".to_string(),
                     ));
                 }
                 let [l, t, r, b] = control.bounds;
@@ -944,21 +1057,82 @@ impl DesktopBackend for LinuxDesktopBackend {
                     "click",
                     "1",
                 ])?;
+                exec_input(&["key", "--clearmodifiers", "ctrl+a"])?;
                 exec_input(&["type", "--clearmodifiers", "--delay", "12", "--", &text])?;
             }
-            DesktopAction::ClickCoordinate { x, y, .. } => {
-                if x < 0 || y < 0 || x >= snapshot.width as i32 || y >= snapshot.height as i32 {
-                    return Err(PlatformError::Other(
-                        "Coordinates are outside the screenshot".to_string(),
-                    ));
+            DesktopAction::TypeText {
+                element_id, text, ..
+            } => {
+                if let Some(eid) = element_id.as_deref() {
+                    let Some(control) = snapshot.controls.get(eid) else {
+                        return Err(PlatformError::NotFound(
+                            "Unknown control; inspect the window again".to_string(),
+                        ));
+                    };
+                    if is_password_control(control) {
+                        return Err(PlatformError::PermissionDenied(
+                            "Enter passwords yourself".to_string(),
+                        ));
+                    }
+                    let [l, t, r, b] = control.bounds;
+                    let cx = (l + r) / 2;
+                    let cy = (t + b) / 2;
+                    exec_input(&[
+                        "mousemove",
+                        "--sync",
+                        &cx.to_string(),
+                        &cy.to_string(),
+                        "click",
+                        "1",
+                    ])?;
                 }
-                let [l, t, r, b] = snapshot.bounds;
-                let sx = l
-                    + ((f64::from(x) * f64::from(r - l)) / f64::from(snapshot.width)).round()
-                        as i32;
-                let sy = t
-                    + ((f64::from(y) * f64::from(b - t)) / f64::from(snapshot.height)).round()
-                        as i32;
+                exec_input(&["type", "--clearmodifiers", "--delay", "12", "--", &text])?;
+            }
+            DesktopAction::Drag {
+                element_id,
+                x,
+                y,
+                to_element_id,
+                to_x,
+                to_y,
+                ..
+            } => {
+                let (sx, sy) = resolve_target_point(element_id.as_deref(), x, y)?;
+                let (ex, ey) = resolve_target_point(to_element_id.as_deref(), to_x, to_y)?;
+                exec_input(&[
+                    "mousemove",
+                    "--sync",
+                    &sx.to_string(),
+                    &sy.to_string(),
+                    "mousedown",
+                    "1",
+                ])?;
+                let mut drag_err: Option<PlatformError> = None;
+                for step in 1..=10 {
+                    thread::sleep(Duration::from_millis(30));
+                    let ix = sx + (ex - sx) * step / 10;
+                    let iy = sy + (ey - sy) * step / 10;
+                    if let Err(e) =
+                        exec_input(&["mousemove", "--sync", &ix.to_string(), &iy.to_string()])
+                    {
+                        drag_err = Some(e);
+                        break;
+                    }
+                }
+                let _ = exec_input(&[
+                    "mousemove",
+                    "--sync",
+                    &ex.to_string(),
+                    &ey.to_string(),
+                    "mouseup",
+                    "1",
+                ]);
+                if let Some(err) = drag_err {
+                    return Err(err);
+                }
+            }
+            DesktopAction::ClickCoordinate { x, y, .. } => {
+                let (sx, sy) = resolve_target_point(None, Some(x), Some(y))?;
                 exec_input(&[
                     "mousemove",
                     "--sync",
@@ -969,25 +1143,8 @@ impl DesktopBackend for LinuxDesktopBackend {
                 ])?;
             }
             DesktopAction::Hotkey { keys, .. } => {
-                let upper = keys.trim().to_uppercase();
-                let x_key = match upper.as_str() {
-                    "TAB" => "Tab",
-                    "SHIFT+TAB" => "shift+Tab",
-                    "ENTER" => "Return",
-                    "ESC" => "Escape",
-                    "CTRL+A" => "ctrl+a",
-                    "CTRL+C" => "ctrl+c",
-                    "CTRL+F" => "ctrl+f",
-                    "CTRL+S" => "ctrl+s",
-                    "DOWN" => "Down",
-                    "UP" => "Up",
-                    "LEFT" => "Left",
-                    "RIGHT" => "Right",
-                    _ => {
-                        return Err(PlatformError::Other("Unsupported shortcut".to_string()));
-                    }
-                };
-                exec_input(&["key", "--clearmodifiers", x_key])?;
+                let x_key = format_x11_hotkey(&keys)?;
+                exec_input(&["key", "--clearmodifiers", &x_key])?;
             }
             DesktopAction::Scroll { amount, .. } => {
                 let clamped = amount.clamp(-10, 10);
@@ -1667,33 +1824,90 @@ fn is_protected_title(title: &str) -> bool {
         || lower.contains("policykit")
 }
 
-fn is_restricted_browser(pid: u32, wm_class: &str) -> bool {
-    let mut indicators = vec![wm_class.to_lowercase()];
-    if let Some(comm) = proc_comm(pid) {
-        indicators.push(comm.to_lowercase());
-    }
-    if let Ok(exe) = fs::read_link(format!("/proc/{pid}/exe")) {
-        if let Some(name) = exe.file_name().and_then(|s| s.to_str()) {
-            indicators.push(name.to_lowercase());
-        }
-    }
-    if let Ok(cmdline) = fs::read(format!("/proc/{pid}/cmdline")) {
-        let first_arg = cmdline
-            .split(|&b| b == 0)
-            .next()
-            .map(|s| String::from_utf8_lossy(s).to_lowercase())
-            .unwrap_or_default();
-        if !first_arg.is_empty() {
-            indicators.push(first_arg);
-        }
-    }
+fn linux_browser_profile(exe_name: &str) -> Option<String> {
+    let home = std::env::var_os("HOME")?;
+    let config_root = PathBuf::from(home).join(".config");
+    let dir = if exe_name.contains("edge") {
+        "microsoft-edge"
+    } else if exe_name.contains("chromium") {
+        "chromium"
+    } else if exe_name.contains("chrome") {
+        "google-chrome"
+    } else {
+        return None;
+    };
+    browser_profile_from_local_state(&config_root.join(dir).join("Local State"))
+}
 
-    indicators.iter().any(|text| {
-        text.contains("chrome")
-            || text.contains("chromium")
-            || text.contains("msedge")
-            || text.contains("microsoft-edge")
-    })
+fn format_x11_hotkey(keys: &str) -> Result<String, PlatformError> {
+    let parts: Vec<String> = keys
+        .split('+')
+        .map(|p| p.trim().to_ascii_uppercase())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return Err(PlatformError::Other("Unsupported shortcut".to_string()));
+    }
+    let (mods, key) = parts.split_at(parts.len() - 1);
+    let key = &key[0];
+    let mut seen = HashSet::new();
+    let mut x_mods = Vec::new();
+    for m in mods {
+        if !seen.insert(m.as_str()) {
+            return Err(PlatformError::Other("Unsupported shortcut".to_string()));
+        }
+        match m.as_str() {
+            "CTRL" => x_mods.push("ctrl"),
+            "ALT" => x_mods.push("alt"),
+            "SHIFT" => x_mods.push("shift"),
+            _ => return Err(PlatformError::Other("Unsupported shortcut".to_string())),
+        }
+    }
+    let combo = format!(
+        "{}{}",
+        if mods.is_empty() {
+            String::new()
+        } else {
+            format!("{}+", mods.join("+"))
+        },
+        key
+    );
+    if matches!(
+        combo.as_str(),
+        "CTRL+ALT+DELETE" | "CTRL+SHIFT+ESC" | "ALT+TAB" | "ALT+SHIFT+TAB" | "CTRL+ESC" | "ALT+ESC"
+    ) {
+        return Err(PlatformError::Other("Unsupported shortcut".to_string()));
+    }
+    let x_key: String = match key.as_str() {
+        "ENTER" | "RETURN" => "Return".to_string(),
+        "TAB" => "Tab".to_string(),
+        "ESC" | "ESCAPE" => "Escape".to_string(),
+        "SPACE" => "space".to_string(),
+        "BACKSPACE" => "BackSpace".to_string(),
+        "DELETE" | "DEL" => "Delete".to_string(),
+        "HOME" => "Home".to_string(),
+        "END" => "End".to_string(),
+        "PGUP" | "PAGEUP" => "Prior".to_string(),
+        "PGDN" | "PAGEDOWN" => "Next".to_string(),
+        "INSERT" | "INS" => "Insert".to_string(),
+        "UP" => "Up".to_string(),
+        "DOWN" => "Down".to_string(),
+        "LEFT" => "Left".to_string(),
+        "RIGHT" => "Right".to_string(),
+        k if k.starts_with('F')
+            && k.len() <= 3
+            && k[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) =>
+        {
+            k.to_string()
+        }
+        k if k.len() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) => k.to_ascii_lowercase(),
+        _ => return Err(PlatformError::Other("Unsupported shortcut".to_string())),
+    };
+    if x_mods.is_empty() {
+        Ok(x_key)
+    } else {
+        Ok(format!("{}+{}", x_mods.join("+"), x_key))
+    }
 }
 
 fn is_password_control(control: &ControlInfo) -> bool {

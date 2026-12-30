@@ -11,8 +11,9 @@ use sysinfo::{Components, ProcessesToUpdate, System};
 use tracing::{debug, warn};
 
 use crate::{
-    ChildGuard, ControlInfo, DesktopAction, DesktopBackend, DesktopInspectResult, GpuBackend,
-    GpuInfo, GpuReading, InstalledApp, PlatformError, ValidatedControl, WindowSummary,
+    browser_profile_from_local_state, is_allowed_document_ext, is_valid_http_url, ChildGuard,
+    ControlInfo, DesktopAction, DesktopBackend, DesktopInspectResult, DesktopLaunchOptions,
+    GpuBackend, GpuInfo, GpuReading, InstalledApp, PlatformError, ValidatedControl, WindowSummary,
 };
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -83,12 +84,17 @@ const K_CG_IMAGE_ALPHA_NONE_SKIP_FIRST: u32 = 6;
 
 const K_CG_EVENT_LEFT_MOUSE_DOWN: CGEventType = 1;
 const K_CG_EVENT_LEFT_MOUSE_UP: CGEventType = 2;
+const K_CG_EVENT_RIGHT_MOUSE_DOWN: CGEventType = 3;
+const K_CG_EVENT_RIGHT_MOUSE_UP: CGEventType = 4;
 const K_CG_EVENT_MOUSE_MOVED: CGEventType = 5;
+const K_CG_EVENT_LEFT_MOUSE_DRAGGED: CGEventType = 6;
 const K_CG_MOUSE_BUTTON_LEFT: CGMouseButton = 0;
+const K_CG_MOUSE_BUTTON_RIGHT: CGMouseButton = 1;
 const K_CG_HID_EVENT_TAP: CGEventTapLocation = 0;
 const K_CG_SCROLL_EVENT_UNIT_LINE: CGScrollEventUnit = 1;
 
 const K_CG_EVENT_FLAG_MASK_SHIFT: CGEventFlags = 0x0002_0000;
+const K_CG_EVENT_FLAG_MASK_ALTERNATE: CGEventFlags = 0x0008_0000;
 const K_CG_EVENT_FLAG_MASK_COMMAND: CGEventFlags = 0x0010_0000;
 
 const K_AX_ERROR_SUCCESS: AXError = 0;
@@ -1017,24 +1023,6 @@ impl MacDesktopBackend {
             || lower == "coreautha"
     }
 
-    fn is_rejected_browser(owner_name: &str, exe_path: Option<&str>) -> bool {
-        let owner_lower = owner_name.trim().to_ascii_lowercase();
-        if owner_lower == "google chrome"
-            || owner_lower.starts_with("google chrome ")
-            || owner_lower == "microsoft edge"
-            || owner_lower.starts_with("microsoft edge ")
-        {
-            return true;
-        }
-        if let Some(p) = exe_path {
-            let p_lower = p.to_ascii_lowercase();
-            if p_lower.contains("google chrome.app") || p_lower.contains("microsoft edge.app") {
-                return true;
-            }
-        }
-        false
-    }
-
     fn query_cg_windows(
         option: CGWindowListOption,
         relative_to: CGWindowID,
@@ -1114,13 +1102,6 @@ impl MacDesktopBackend {
         {
             return Err(PlatformError::PermissionDenied(
                 "This protected window needs your direct interaction".to_string(),
-            ));
-        }
-
-        let exe = process_path(record.pid);
-        if Self::is_rejected_browser(&record.owner_name, exe.as_deref()) {
-            return Err(PlatformError::PermissionDenied(
-                "Use the paired browser tools for Chrome or Edge".to_string(),
             ));
         }
 
@@ -1691,21 +1672,197 @@ impl MacDesktopBackend {
         Ok(())
     }
 
+    fn post_mouse_right_click(x: f64, y: f64) -> Result<(), PlatformError> {
+        let pt = CGPoint { x, y };
+        unsafe {
+            if let Some(mv) = CfOwned::from_create(CGEventCreateMouseEvent(
+                std::ptr::null(),
+                K_CG_EVENT_MOUSE_MOVED,
+                pt,
+                K_CG_MOUSE_BUTTON_LEFT,
+            )) {
+                CGEventPost(K_CG_HID_EVENT_TAP, mv.as_ptr());
+            }
+            let Some(down) = CfOwned::from_create(CGEventCreateMouseEvent(
+                std::ptr::null(),
+                K_CG_EVENT_RIGHT_MOUSE_DOWN,
+                pt,
+                K_CG_MOUSE_BUTTON_RIGHT,
+            )) else {
+                return Err(PlatformError::Other(
+                    "CGEventCreateMouseEvent (right down) failed".to_string(),
+                ));
+            };
+            CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
+            let Some(up) = CfOwned::from_create(CGEventCreateMouseEvent(
+                std::ptr::null(),
+                K_CG_EVENT_RIGHT_MOUSE_UP,
+                pt,
+                K_CG_MOUSE_BUTTON_RIGHT,
+            )) else {
+                return Err(PlatformError::Other(
+                    "CGEventCreateMouseEvent (right up) failed".to_string(),
+                ));
+            };
+            CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
+        }
+        Ok(())
+    }
+
+    fn post_mouse_drag(sx: f64, sy: f64, ex: f64, ey: f64) -> Result<(), PlatformError> {
+        let start = CGPoint { x: sx, y: sy };
+        let end = CGPoint { x: ex, y: ey };
+        unsafe {
+            if let Some(mv) = CfOwned::from_create(CGEventCreateMouseEvent(
+                std::ptr::null(),
+                K_CG_EVENT_MOUSE_MOVED,
+                start,
+                K_CG_MOUSE_BUTTON_LEFT,
+            )) {
+                CGEventPost(K_CG_HID_EVENT_TAP, mv.as_ptr());
+            }
+            let Some(down) = CfOwned::from_create(CGEventCreateMouseEvent(
+                std::ptr::null(),
+                K_CG_EVENT_LEFT_MOUSE_DOWN,
+                start,
+                K_CG_MOUSE_BUTTON_LEFT,
+            )) else {
+                return Err(PlatformError::Other(
+                    "CGEventCreateMouseEvent (drag down) failed".to_string(),
+                ));
+            };
+            CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
+            for step in 1..=10 {
+                std::thread::sleep(Duration::from_millis(30));
+                let pt = CGPoint {
+                    x: sx + (ex - sx) * (f64::from(step) / 10.0),
+                    y: sy + (ey - sy) * (f64::from(step) / 10.0),
+                };
+                if let Some(drag) = CfOwned::from_create(CGEventCreateMouseEvent(
+                    std::ptr::null(),
+                    K_CG_EVENT_LEFT_MOUSE_DRAGGED,
+                    pt,
+                    K_CG_MOUSE_BUTTON_LEFT,
+                )) {
+                    CGEventPost(K_CG_HID_EVENT_TAP, drag.as_ptr());
+                }
+            }
+            if let Some(up) = CfOwned::from_create(CGEventCreateMouseEvent(
+                std::ptr::null(),
+                K_CG_EVENT_LEFT_MOUSE_UP,
+                end,
+                K_CG_MOUSE_BUTTON_LEFT,
+            )) {
+                CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
+            }
+        }
+        Ok(())
+    }
+
     fn post_hotkey(keys: &str) -> Result<(), PlatformError> {
-        let upper = keys.trim().to_ascii_uppercase();
-        let (keycode, flags): (CGKeyCode, CGEventFlags) = match upper.as_str() {
-            "TAB" => (48, 0),
-            "SHIFT+TAB" => (48, K_CG_EVENT_FLAG_MASK_SHIFT),
-            "ENTER" | "RETURN" => (36, 0),
-            "ESC" | "ESCAPE" => (53, 0),
-            "CTRL+A" | "CMD+A" => (0, K_CG_EVENT_FLAG_MASK_COMMAND),
-            "CTRL+C" | "CMD+C" => (8, K_CG_EVENT_FLAG_MASK_COMMAND),
-            "CTRL+F" | "CMD+F" => (3, K_CG_EVENT_FLAG_MASK_COMMAND),
-            "CTRL+S" | "CMD+S" => (1, K_CG_EVENT_FLAG_MASK_COMMAND),
-            "DOWN" => (125, 0),
-            "UP" => (126, 0),
-            "LEFT" => (123, 0),
-            "RIGHT" => (124, 0),
+        let parts: Vec<String> = keys
+            .split('+')
+            .map(|p| p.trim().to_ascii_uppercase())
+            .filter(|p| !p.is_empty())
+            .collect();
+        if parts.is_empty() {
+            return Err(PlatformError::Other("Unsupported shortcut".to_string()));
+        }
+        let (mods, key_slice) = parts.split_at(parts.len() - 1);
+        let key = &key_slice[0];
+        let mut flags: CGEventFlags = 0;
+        let mut seen = HashSet::new();
+        for m in mods {
+            if !seen.insert(m.as_str()) {
+                return Err(PlatformError::Other("Unsupported shortcut".to_string()));
+            }
+            match m.as_str() {
+                "CTRL" | "CMD" => flags |= K_CG_EVENT_FLAG_MASK_COMMAND,
+                "ALT" => flags |= K_CG_EVENT_FLAG_MASK_ALTERNATE,
+                "SHIFT" => flags |= K_CG_EVENT_FLAG_MASK_SHIFT,
+                _ => return Err(PlatformError::Other("Unsupported shortcut".to_string())),
+            }
+        }
+        let combo = if mods.is_empty() {
+            key.clone()
+        } else {
+            format!("{}+{}", mods.join("+"), key)
+        };
+        if matches!(
+            combo.as_str(),
+            "CTRL+ALT+DELETE"
+                | "CTRL+SHIFT+ESC"
+                | "ALT+TAB"
+                | "ALT+SHIFT+TAB"
+                | "CTRL+ESC"
+                | "ALT+ESC"
+        ) {
+            return Err(PlatformError::Other("Unsupported shortcut".to_string()));
+        }
+        let keycode: CGKeyCode = match key.as_str() {
+            "A" => 0,
+            "S" => 1,
+            "D" => 2,
+            "F" => 3,
+            "H" => 4,
+            "G" => 5,
+            "Z" => 6,
+            "X" => 7,
+            "C" => 8,
+            "V" => 9,
+            "B" => 11,
+            "Q" => 12,
+            "W" => 13,
+            "E" => 14,
+            "R" => 15,
+            "Y" => 16,
+            "T" => 17,
+            "1" => 18,
+            "2" => 19,
+            "3" => 20,
+            "4" => 21,
+            "6" => 22,
+            "5" => 23,
+            "9" => 25,
+            "7" => 26,
+            "8" => 28,
+            "0" => 29,
+            "O" => 31,
+            "U" => 32,
+            "I" => 34,
+            "P" => 35,
+            "ENTER" | "RETURN" => 36,
+            "L" => 37,
+            "J" => 38,
+            "K" => 40,
+            "N" => 45,
+            "M" => 46,
+            "TAB" => 48,
+            "SPACE" => 49,
+            "BACKSPACE" => 51,
+            "ESC" | "ESCAPE" => 53,
+            "F5" => 96,
+            "F6" => 97,
+            "F7" => 98,
+            "F3" => 99,
+            "F8" => 100,
+            "F9" => 101,
+            "F11" => 103,
+            "F10" => 109,
+            "F12" => 111,
+            "INSERT" | "INS" => 114,
+            "HOME" => 115,
+            "PGUP" | "PAGEUP" => 116,
+            "DELETE" | "DEL" => 117,
+            "F4" => 118,
+            "END" => 119,
+            "F2" => 120,
+            "PGDN" | "PAGEDOWN" => 121,
+            "F1" => 122,
+            "LEFT" => 123,
+            "RIGHT" => 124,
+            "DOWN" => 125,
+            "UP" => 126,
             _ => return Err(PlatformError::Other("Unsupported shortcut".to_string())),
         };
         Self::post_keycode(keycode, flags)
@@ -1897,10 +2054,23 @@ impl DesktopBackend for MacDesktopBackend {
     }
 
     fn launch_app(&self, app: &str) -> Result<u32, PlatformError> {
+        self.launch_app_with_options(app, DesktopLaunchOptions::default())
+    }
+
+    fn launch_app_with_options(
+        &self,
+        app: &str,
+        options: DesktopLaunchOptions,
+    ) -> Result<u32, PlatformError> {
         let trimmed = app.trim();
         if !Self::valid_app_input(trimmed) {
             return Err(PlatformError::Other(
                 "Supply one application name or bundle path, without arguments".to_string(),
+            ));
+        }
+        if options.file.is_some() && options.url.is_some() {
+            return Err(PlatformError::Other(
+                "Open either a file or a url, not both".to_string(),
             ));
         }
 
@@ -1952,12 +2122,76 @@ impl DesktopBackend for MacDesktopBackend {
             )));
         };
 
+        let bundle_lower = bundle
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let is_browser = bundle_lower.contains("chrome") || bundle_lower.contains("edge");
+        let browser_profile = if is_browser {
+            std::env::var_os("HOME").and_then(|home| {
+                let sub = if bundle_lower.contains("edge") {
+                    "Microsoft Edge"
+                } else {
+                    "Google/Chrome"
+                };
+                browser_profile_from_local_state(
+                    &PathBuf::from(home)
+                        .join("Library/Application Support")
+                        .join(sub)
+                        .join("Local State"),
+                )
+            })
+        } else {
+            None
+        };
+
+        if let Some(ref url) = options.url {
+            if !is_browser || !is_valid_http_url(url) {
+                return Err(PlatformError::Other(
+                    "Only chrome or edge can open a web address, and it must be http(s)"
+                        .to_string(),
+                ));
+            }
+        }
+        let resolved_file = if let Some(ref file) = options.file {
+            let target = Path::new(file);
+            if !target.is_absolute() || !target.exists() {
+                return Err(PlatformError::NotFound(
+                    "File not found; give its full path".to_string(),
+                ));
+            }
+            let target = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+            if target.is_file() && !is_allowed_document_ext(&target) {
+                return Err(PlatformError::PermissionDenied(
+                    "Only documents and images can be opened this way".to_string(),
+                ));
+            }
+            Some(target)
+        } else {
+            None
+        };
+
         let before = Self::find_bundle_pids(&bundle);
-        let mut status = Command::new("/usr/bin/open")
-            .arg("-n")
-            .arg("-a")
-            .arg(&bundle)
-            .status()?;
+        let mut cmd = Command::new("/usr/bin/open");
+        if options.url.is_none() && resolved_file.is_none() {
+            cmd.arg("-n");
+        }
+        cmd.arg("-a").arg(&bundle);
+        if let Some(ref target) = resolved_file {
+            cmd.arg(target);
+        } else if let Some(ref url) = options.url {
+            if let Some(ref prof) = browser_profile {
+                cmd.arg("--args")
+                    .arg(format!("--profile-directory={prof}"))
+                    .arg(url);
+            } else {
+                cmd.arg(url);
+            }
+        } else if let Some(ref prof) = browser_profile {
+            cmd.arg("--args").arg(format!("--profile-directory={prof}"));
+        }
+        let mut status = cmd.status()?;
 
         if !status.success() {
             status = Command::new("/usr/bin/open")
@@ -2008,10 +2242,6 @@ impl DesktopBackend for MacDesktopBackend {
                 || Self::is_protected_name(&rec.owner_name)
                 || Self::is_protected_name(&rec.window_name)
             {
-                continue;
-            }
-            let exe = process_path(rec.pid);
-            if Self::is_rejected_browser(&rec.owner_name, exe.as_deref()) {
                 continue;
             }
             let raw_title = if !rec.window_name.is_empty() {
@@ -2212,15 +2442,9 @@ impl DesktopBackend for MacDesktopBackend {
         let record = self.find_cg_window(window_id)?;
         let (ax_app, ax_win, live_title, live_bounds) = self.resolve_ax_window(&record, false)?;
 
-        let snapshot_id = match &action {
-            DesktopAction::Click { snapshot_id, .. }
-            | DesktopAction::Type { snapshot_id, .. }
-            | DesktopAction::ClickCoordinate { snapshot_id, .. }
-            | DesktopAction::Hotkey { snapshot_id, .. }
-            | DesktopAction::Scroll { snapshot_id, .. } => snapshot_id.clone(),
-        };
+        let snapshot_id = action.snapshot_id().to_string();
 
-        let (snap_bounds, snap_w, snap_h, target_elem) = {
+        let (snap_bounds, snap_w, snap_h, target_elem, to_elem) = {
             let guard = self
                 .snapshot
                 .lock()
@@ -2238,34 +2462,142 @@ impl DesktopBackend for MacDesktopBackend {
                 live_bounds,
             )?;
 
-            let elem = match &action {
-                DesktopAction::Click { element_id, .. }
-                | DesktopAction::Type { element_id, .. } => {
-                    let stored = snap.controls.get(element_id).ok_or_else(|| {
-                        PlatformError::NotFound(
-                            "Unknown control; inspect the window again".to_string(),
-                        )
-                    })?;
-                    Some((stored.element.clone(), stored.role.clone(), stored.bounds))
+            let lookup = |eid: Option<&str>| -> Result<Option<(AxElementHandle, String, [i32; 4])>, PlatformError> {
+                match eid {
+                    Some(id) => {
+                        let stored = snap.controls.get(id).ok_or_else(|| {
+                            PlatformError::NotFound(
+                                "Unknown control; inspect the window again".to_string(),
+                            )
+                        })?;
+                        Ok(Some((stored.element.clone(), stored.role.clone(), stored.bounds)))
+                    }
+                    None => Ok(None),
                 }
+            };
+
+            let primary_id = match &action {
+                DesktopAction::Click { element_id, .. }
+                | DesktopAction::Invoke { element_id, .. }
+                | DesktopAction::Select { element_id, .. }
+                | DesktopAction::ReadText { element_id, .. }
+                | DesktopAction::Type { element_id, .. } => Some(element_id.as_str()),
+                DesktopAction::DoubleClick { element_id, .. }
+                | DesktopAction::RightClick { element_id, .. }
+                | DesktopAction::TypeText { element_id, .. }
+                | DesktopAction::Drag { element_id, .. } => element_id.as_deref(),
+                DesktopAction::ClickCoordinate { .. }
+                | DesktopAction::Hotkey { .. }
+                | DesktopAction::Scroll { .. } => None,
+            };
+            let secondary_id = match &action {
+                DesktopAction::Drag { to_element_id, .. } => to_element_id.as_deref(),
                 _ => None,
             };
-            (snap.bounds, snap.width, snap.height, elem)
+
+            (
+                snap.bounds,
+                snap.width,
+                snap.height,
+                lookup(primary_id)?,
+                lookup(secondary_id)?,
+            )
         };
+
+        if let DesktopAction::ReadText { .. } = &action {
+            let (elem, _role, _) = target_elem.ok_or_else(|| {
+                PlatformError::NotFound("Unknown control; inspect the window again".to_string())
+            })?;
+            if Self::is_password_element(elem.as_ptr()) {
+                return Err(PlatformError::PermissionDenied(
+                    "Password fields are never read".to_string(),
+                ));
+            }
+            let text = unsafe { Self::ax_attr_string(elem.as_ptr(), "AXValue") }
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| Self::read_control_label(elem.as_ptr(), ""));
+            return Ok(text.chars().take(4000).collect());
+        }
 
         Self::focus_ax_window(&ax_app, &ax_win)?;
 
+        let resolve_point = |elem: Option<&(AxElementHandle, String, [i32; 4])>,
+                             x: Option<i32>,
+                             y: Option<i32>|
+         -> Result<(f64, f64), PlatformError> {
+            let (px, py) = if let Some((el, _, fallback_bounds)) = elem {
+                let b = unsafe { Self::ax_attr_bounds(el.as_ptr()) }.unwrap_or(*fallback_bounds);
+                (
+                    (f64::from(b[0]) + f64::from(b[2])) / 2.0,
+                    (f64::from(b[1]) + f64::from(b[3])) / 2.0,
+                )
+            } else if let (Some(cx), Some(cy)) = (x, y) {
+                if cx < 0
+                    || cy < 0
+                    || (cx as u32) >= snap_w
+                    || (cy as u32) >= snap_h
+                    || snap_w == 0
+                    || snap_h == 0
+                {
+                    return Err(PlatformError::Other(
+                        "Coordinates are outside the screenshot".to_string(),
+                    ));
+                }
+                if snap_bounds[2] <= snap_bounds[0] || snap_bounds[3] <= snap_bounds[1] {
+                    return Err(PlatformError::Other(
+                        "Target window has invalid bounds".to_string(),
+                    ));
+                }
+                let sx = f64::from(snap_bounds[0])
+                    + (f64::from(cx) * f64::from(snap_bounds[2] - snap_bounds[0])
+                        / f64::from(snap_w));
+                let sy = f64::from(snap_bounds[1])
+                    + (f64::from(cy) * f64::from(snap_bounds[3] - snap_bounds[1])
+                        / f64::from(snap_h));
+                (sx, sy)
+            } else {
+                return Err(PlatformError::Other(
+                    "Give an element_id or screenshot coordinates".to_string(),
+                ));
+            };
+            Self::check_not_occluded(record.window_id, px, py)?;
+            Ok((px, py))
+        };
+
         match action {
             DesktopAction::Click { .. } => {
-                let (elem, _role, fallback_bounds) = target_elem.ok_or_else(|| {
-                    PlatformError::NotFound("Unknown control; inspect the window again".to_string())
-                })?;
-                let b = unsafe { Self::ax_attr_bounds(elem.as_ptr()) }.unwrap_or(fallback_bounds);
-                let cx = (f64::from(b[0]) + f64::from(b[2])) / 2.0;
-                let cy = (f64::from(b[1]) + f64::from(b[3])) / 2.0;
-                Self::check_not_occluded(record.window_id, cx, cy)?;
+                let (cx, cy) = resolve_point(target_elem.as_ref(), None, None)?;
                 Self::post_mouse_click(cx, cy)?;
             }
+            DesktopAction::Invoke { .. } => {
+                let (elem, _, _) = target_elem.ok_or_else(|| {
+                    PlatformError::NotFound("Unknown control; inspect the window again".to_string())
+                })?;
+                if !unsafe { Self::ax_perform(elem.as_ptr(), "AXPress") } {
+                    return Err(PlatformError::Other(
+                        "This control cannot be invoked; use click".to_string(),
+                    ));
+                }
+            }
+            DesktopAction::DoubleClick { x, y, .. } => {
+                let (cx, cy) = resolve_point(target_elem.as_ref(), x, y)?;
+                Self::post_mouse_click(cx, cy)?;
+                std::thread::sleep(Duration::from_millis(40));
+                Self::post_mouse_click(cx, cy)?;
+            }
+            DesktopAction::RightClick { x, y, .. } => {
+                let (cx, cy) = resolve_point(target_elem.as_ref(), x, y)?;
+                Self::post_mouse_right_click(cx, cy)?;
+            }
+            DesktopAction::Select { .. } => {
+                if let Some((ref elem, _, _)) = target_elem {
+                    if !unsafe { Self::ax_perform(elem.as_ptr(), "AXPress") } {
+                        let (cx, cy) = resolve_point(target_elem.as_ref(), None, None)?;
+                        Self::post_mouse_click(cx, cy)?;
+                    }
+                }
+            }
+            DesktopAction::ReadText { .. } => unreachable!(),
             DesktopAction::Type { text, .. } => {
                 let (elem, cached_role, fallback_bounds) = target_elem.ok_or_else(|| {
                     PlatformError::NotFound("Unknown control; inspect the window again".to_string())
@@ -2294,8 +2626,7 @@ impl DesktopBackend for MacDesktopBackend {
                 if !matches!(role.as_str(), "textbox" | "searchbox" | "combobox") && !can_set_value
                 {
                     return Err(PlatformError::Other(
-                        "This control is not an editable field; use a grounded visual action"
-                            .to_string(),
+                        "This control is not an editable field; use type_text".to_string(),
                     ));
                 }
 
@@ -2319,30 +2650,27 @@ impl DesktopBackend for MacDesktopBackend {
                     }
                 }
             }
+            DesktopAction::TypeText { text, .. } => {
+                if let Some((ref elem, _, _)) = target_elem {
+                    if Self::is_password_element(elem.as_ptr()) {
+                        return Err(PlatformError::PermissionDenied(
+                            "Enter passwords yourself".to_string(),
+                        ));
+                    }
+                    let (cx, cy) = resolve_point(target_elem.as_ref(), None, None)?;
+                    Self::post_mouse_click(cx, cy)?;
+                }
+                Self::post_unicode_text(&text)?;
+            }
+            DesktopAction::Drag {
+                x, y, to_x, to_y, ..
+            } => {
+                let (sx, sy) = resolve_point(target_elem.as_ref(), x, y)?;
+                let (ex, ey) = resolve_point(to_elem.as_ref(), to_x, to_y)?;
+                Self::post_mouse_drag(sx, sy, ex, ey)?;
+            }
             DesktopAction::ClickCoordinate { x, y, .. } => {
-                if x < 0
-                    || y < 0
-                    || (x as u32) >= snap_w
-                    || (y as u32) >= snap_h
-                    || snap_w == 0
-                    || snap_h == 0
-                {
-                    return Err(PlatformError::Other(
-                        "Coordinates are outside the screenshot".to_string(),
-                    ));
-                }
-                if snap_bounds[2] <= snap_bounds[0] || snap_bounds[3] <= snap_bounds[1] {
-                    return Err(PlatformError::Other(
-                        "Target window has invalid bounds".to_string(),
-                    ));
-                }
-                let px = f64::from(snap_bounds[0])
-                    + (f64::from(x) * f64::from(snap_bounds[2] - snap_bounds[0])
-                        / f64::from(snap_w));
-                let py = f64::from(snap_bounds[1])
-                    + (f64::from(y) * f64::from(snap_bounds[3] - snap_bounds[1])
-                        / f64::from(snap_h));
-                Self::check_not_occluded(record.window_id, px, py)?;
+                let (px, py) = resolve_point(None, Some(x), Some(y))?;
                 Self::post_mouse_click(px, py)?;
             }
             DesktopAction::Hotkey { keys, .. } => {
@@ -2407,23 +2735,6 @@ mod tests {
         assert!(MacDesktopBackend::is_protected_name("Orqis Studio"));
         assert!(MacDesktopBackend::is_protected_name("SecurityAgent"));
         assert!(!MacDesktopBackend::is_protected_name("TextEdit"));
-
-        assert!(MacDesktopBackend::is_rejected_browser(
-            "Google Chrome",
-            None
-        ));
-        assert!(MacDesktopBackend::is_rejected_browser(
-            "Microsoft Edge",
-            None
-        ));
-        assert!(MacDesktopBackend::is_rejected_browser(
-            "Helper",
-            Some("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-        ));
-        assert!(!MacDesktopBackend::is_rejected_browser(
-            "Safari",
-            Some("/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari")
-        ));
     }
 
     #[test]

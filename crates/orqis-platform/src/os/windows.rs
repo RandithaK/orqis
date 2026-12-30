@@ -1,7 +1,8 @@
 use crate::{
-    ChildGuard, ControlInfo, DesktopAction, DesktopBackend, DesktopInspectResult, GpuBackend,
-    GpuInfo, GpuProcess, GpuReading, InstalledApp, NullGpu, PlatformError, ValidatedControl,
-    WindowSummary,
+    browser_profile_from_local_state, is_allowed_document_ext, is_valid_http_url, ChildGuard,
+    ControlInfo, DesktopAction, DesktopBackend, DesktopInspectResult, DesktopLaunchOptions,
+    GpuBackend, GpuInfo, GpuProcess, GpuReading, InstalledApp, NullGpu, PlatformError,
+    ValidatedControl, WindowSummary,
 };
 use base64::Engine as _;
 use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
@@ -43,8 +44,10 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, STARTUPINFOW,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
-    IUIAutomationTreeWalker, IUIAutomationValuePattern, UIA_InvokePatternId, UIA_ValuePatternId,
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
+    IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, IUIAutomationTextPattern,
+    IUIAutomationTreeWalker, IUIAutomationValuePattern, UIA_ExpandCollapsePatternId,
+    UIA_InvokePatternId, UIA_SelectionItemPatternId, UIA_TextPatternId, UIA_ValuePatternId,
 };
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, SetThreadDpiAwarenessContext,
@@ -52,10 +55,9 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-    KEYEVENTF_KEYUP, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-    MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_A,
-    VK_C, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F, VK_LEFT, VK_RETURN, VK_RIGHT, VK_S, VK_SHIFT,
-    VK_TAB, VK_UP,
+    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
+    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+    MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_RETURN, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetAncestor, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW,
@@ -536,6 +538,7 @@ enum DesktopCmd {
     },
     LaunchApp {
         app: String,
+        options: DesktopLaunchOptions,
         reply: mpsc::Sender<Result<u32, PlatformError>>,
     },
     ListWindows {
@@ -630,8 +633,20 @@ impl DesktopBackend for WindowsDesktopBackend {
     }
 
     fn launch_app(&self, app: &str) -> Result<u32, PlatformError> {
+        self.launch_app_with_options(app, DesktopLaunchOptions::default())
+    }
+
+    fn launch_app_with_options(
+        &self,
+        app: &str,
+        options: DesktopLaunchOptions,
+    ) -> Result<u32, PlatformError> {
         let app = app.to_string();
-        self.send_cmd(|reply| DesktopCmd::LaunchApp { app, reply })
+        self.send_cmd(|reply| DesktopCmd::LaunchApp {
+            app,
+            options,
+            reply,
+        })
     }
 
     fn list_windows(&self) -> Result<Vec<WindowSummary>, PlatformError> {
@@ -721,8 +736,12 @@ fn spawn_desktop_worker(
                     DesktopCmd::ListApps { reply } => {
                         let _ = reply.send(handle_list_apps());
                     }
-                    DesktopCmd::LaunchApp { app, reply } => {
-                        let _ = reply.send(handle_launch_app(&app));
+                    DesktopCmd::LaunchApp {
+                        app,
+                        options,
+                        reply,
+                    } => {
+                        let _ = reply.send(handle_launch_app(&app, &options));
                     }
                     DesktopCmd::ListWindows { reply } => {
                         let _ = reply.send(handle_list_windows(&state.protected_pids));
@@ -1030,11 +1049,39 @@ fn search_path_for_exe(name: &str) -> Option<String> {
     None
 }
 
-fn handle_launch_app(app: &str) -> Result<u32, PlatformError> {
+fn windows_browser_profile(exe_name: &str) -> Option<String> {
+    let vendor: (&str, &str) = match exe_name.to_ascii_lowercase().as_str() {
+        "chrome.exe" => ("Google", "Chrome"),
+        "msedge.exe" => ("Microsoft", "Edge"),
+        _ => return None,
+    };
+    let root = std::env::var_os("LOCALAPPDATA")?;
+    let path = PathBuf::from(root)
+        .join(vendor.0)
+        .join(vendor.1)
+        .join("User Data")
+        .join("Local State");
+    browser_profile_from_local_state(&path)
+}
+
+fn quote_win_arg(arg: &str) -> String {
+    if arg.is_empty() || arg.contains([' ', '\t', '"']) {
+        format!("\"{}\"", arg.replace('"', "\\\""))
+    } else {
+        arg.to_string()
+    }
+}
+
+fn handle_launch_app(app: &str, options: &DesktopLaunchOptions) -> Result<u32, PlatformError> {
     let trimmed = app.trim();
     if !is_valid_app_spec(trimmed) {
         return Err(PlatformError::Other(
             "Supply one application name or executable path, without arguments".to_string(),
+        ));
+    }
+    if options.file.is_some() && options.url.is_some() {
+        return Err(PlatformError::Other(
+            "Open either a file or a url, not both".to_string(),
         ));
     }
 
@@ -1070,12 +1117,61 @@ fn handle_launch_app(app: &str) -> Result<u32, PlatformError> {
             PlatformError::NotFound("Application not found; use its full .exe path".to_string())
         })?;
 
-    spawn_detached_exe(&executable)
+    let exe_name = Path::new(&executable)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let is_browser = exe_name == "chrome.exe" || exe_name == "msedge.exe";
+
+    let mut extra_args: Vec<String> = Vec::new();
+    if is_browser {
+        if let Some(profile) = windows_browser_profile(&exe_name) {
+            extra_args.push(format!("--profile-directory={profile}"));
+        }
+    }
+    if let Some(ref url) = options.url {
+        if !is_browser || !is_valid_http_url(url) {
+            return Err(PlatformError::Other(
+                "Only chrome or edge can open a web address, and it must be http(s)".to_string(),
+            ));
+        }
+        extra_args.push(url.clone());
+    }
+    if let Some(ref file) = options.file {
+        let target = Path::new(file);
+        if !target.is_absolute() || !target.exists() {
+            return Err(PlatformError::NotFound(
+                "File not found; give its full path".to_string(),
+            ));
+        }
+        let target = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+        if target.is_dir() && exe_name != "explorer.exe" {
+            return Err(PlatformError::PermissionDenied(
+                "Only Explorer opens folders".to_string(),
+            ));
+        }
+        if target.is_file() && !is_allowed_document_ext(&target) {
+            return Err(PlatformError::PermissionDenied(
+                "Only documents and images can be opened this way".to_string(),
+            ));
+        }
+        let s = target.to_string_lossy().into_owned();
+        let cleaned = s.strip_prefix(r"\\?\").unwrap_or(&s).to_string();
+        extra_args.push(cleaned);
+    }
+
+    spawn_detached_exe(&executable, &extra_args)
 }
 
-fn spawn_detached_exe(executable: &str) -> Result<u32, PlatformError> {
+fn spawn_detached_exe(executable: &str, args: &[String]) -> Result<u32, PlatformError> {
     let app_w = to_wide(executable);
-    let mut cmd_w = to_wide(&format!("\"{executable}\""));
+    let mut cmdline = format!("\"{executable}\"");
+    for arg in args {
+        cmdline.push(' ');
+        cmdline.push_str(&quote_win_arg(arg));
+    }
+    let mut cmd_w = to_wide(&cmdline);
     let si = STARTUPINFOW {
         cb: std::mem::size_of::<STARTUPINFOW>() as u32,
         ..Default::default()
@@ -1098,7 +1194,7 @@ fn spawn_detached_exe(executable: &str) -> Result<u32, PlatformError> {
 
         if let Err(err) = attempt {
             if err.code() == ERROR_ACCESS_DENIED.to_hresult() {
-                let mut cmd_retry_w = to_wide(&format!("\"{executable}\""));
+                let mut cmd_retry_w = to_wide(&cmdline);
                 CreateProcessW(
                     PCWSTR(app_w.as_ptr()),
                     Some(PWSTR(cmd_retry_w.as_mut_ptr())),
@@ -1258,15 +1354,9 @@ fn resolve_target_window(
         ));
     }
 
-    let Some(exe_name) = query_process_filename(pid) else {
+    if query_process_filename(pid).is_none() {
         return Err(PlatformError::PermissionDenied(
             "Cannot inspect this application's process; interact with it yourself".to_string(),
-        ));
-    };
-    let exe_lower = exe_name.to_ascii_lowercase();
-    if exe_lower == "chrome.exe" || exe_lower == "msedge.exe" {
-        return Err(PlatformError::PermissionDenied(
-            "Use the paired browser tools for Chrome or Edge".to_string(),
         ));
     }
 
@@ -1868,20 +1958,319 @@ fn send_hotkey_sequence(vks: &[VIRTUAL_KEY]) -> Result<(), PlatformError> {
     Ok(())
 }
 
+fn parse_win_hotkey(keys: &str) -> Result<Vec<VIRTUAL_KEY>, PlatformError> {
+    let parts: Vec<String> = keys
+        .split('+')
+        .map(|p| p.trim().to_ascii_uppercase())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return Err(PlatformError::Other("Unsupported shortcut".to_string()));
+    }
+    let (mods, key_slice) = parts.split_at(parts.len() - 1);
+    let key = &key_slice[0];
+    let mut seen = HashSet::new();
+    let mut seq = Vec::new();
+    for m in mods {
+        if !seen.insert(m.as_str()) {
+            return Err(PlatformError::Other("Unsupported shortcut".to_string()));
+        }
+        match m.as_str() {
+            "CTRL" => seq.push(VIRTUAL_KEY(0x11)),
+            "ALT" => seq.push(VIRTUAL_KEY(0x12)),
+            "SHIFT" => seq.push(VIRTUAL_KEY(0x10)),
+            _ => return Err(PlatformError::Other("Unsupported shortcut".to_string())),
+        }
+    }
+    let combo = if mods.is_empty() {
+        key.clone()
+    } else {
+        format!("{}+{}", mods.join("+"), key)
+    };
+    if matches!(
+        combo.as_str(),
+        "CTRL+ALT+DELETE" | "CTRL+SHIFT+ESC" | "ALT+TAB" | "ALT+SHIFT+TAB" | "CTRL+ESC" | "ALT+ESC"
+    ) {
+        return Err(PlatformError::Other("Unsupported shortcut".to_string()));
+    }
+    let main_vk = match key.as_str() {
+        "ENTER" | "RETURN" => VIRTUAL_KEY(0x0D),
+        "TAB" => VIRTUAL_KEY(0x09),
+        "ESC" | "ESCAPE" => VIRTUAL_KEY(0x1B),
+        "SPACE" => VIRTUAL_KEY(0x20),
+        "BACKSPACE" => VIRTUAL_KEY(0x08),
+        "DELETE" | "DEL" => VIRTUAL_KEY(0x2E),
+        "HOME" => VIRTUAL_KEY(0x24),
+        "END" => VIRTUAL_KEY(0x23),
+        "PGUP" | "PAGEUP" => VIRTUAL_KEY(0x21),
+        "PGDN" | "PAGEDOWN" => VIRTUAL_KEY(0x22),
+        "INSERT" | "INS" => VIRTUAL_KEY(0x2D),
+        "LEFT" => VIRTUAL_KEY(0x25),
+        "UP" => VIRTUAL_KEY(0x26),
+        "RIGHT" => VIRTUAL_KEY(0x27),
+        "DOWN" => VIRTUAL_KEY(0x28),
+        k if k.starts_with('F')
+            && k.len() <= 3
+            && k[1..].parse::<u16>().is_ok_and(|n| (1..=12).contains(&n)) =>
+        {
+            let n = k[1..].parse::<u16>().unwrap_or(1);
+            VIRTUAL_KEY(0x6F + n)
+        }
+        k if k.len() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) => {
+            VIRTUAL_KEY(k.as_bytes()[0] as u16)
+        }
+        _ => return Err(PlatformError::Other("Unsupported shortcut".to_string())),
+    };
+    seq.push(main_vk);
+    Ok(seq)
+}
+
+fn send_unicode_text(text: &str) -> Result<(), PlatformError> {
+    let mut inputs: Vec<INPUT> = Vec::new();
+    for ch in text.chars() {
+        if ch == '\r' {
+            continue;
+        }
+        if ch == '\n' {
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_RETURN,
+                        wScan: 0,
+                        dwFlags: KEYBD_EVENT_FLAGS(0),
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            });
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_RETURN,
+                        wScan: 0,
+                        dwFlags: KEYEVENTF_KEYUP,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            });
+        } else if ch == '\t' {
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_TAB,
+                        wScan: 0,
+                        dwFlags: KEYBD_EVENT_FLAGS(0),
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            });
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_TAB,
+                        wScan: 0,
+                        dwFlags: KEYEVENTF_KEYUP,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            });
+        } else {
+            let mut buf = [0u16; 2];
+            for &unit in ch.encode_utf16(&mut buf) {
+                inputs.push(INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: VIRTUAL_KEY(0),
+                            wScan: unit,
+                            dwFlags: KEYEVENTF_UNICODE,
+                            time: 0,
+                            dwExtraInfo: 0,
+                        },
+                    },
+                });
+                inputs.push(INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: VIRTUAL_KEY(0),
+                            wScan: unit,
+                            dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                            time: 0,
+                            dwExtraInfo: 0,
+                        },
+                    },
+                });
+            }
+        }
+    }
+    if inputs.is_empty() {
+        return Ok(());
+    }
+    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    if sent != inputs.len() as u32 {
+        return Err(PlatformError::Other(
+            "SendInput type_text failed".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn right_click_screen_point(hwnd: HWND, x: i32, y: i32) -> Result<(), PlatformError> {
+    unsafe {
+        let hit = WindowFromPoint(POINT { x, y });
+        if GetAncestor(hit, GA_ROOT) != hwnd {
+            return Err(PlatformError::Other(
+                "Another window covers the target; move it away and inspect again".to_string(),
+            ));
+        }
+        let inputs = [
+            send_mouse_move_abs(x, y),
+            INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dx: 0,
+                        dy: 0,
+                        mouseData: 0,
+                        dwFlags: MOUSEEVENTF_RIGHTDOWN,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            },
+            INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dx: 0,
+                        dy: 0,
+                        mouseData: 0,
+                        dwFlags: MOUSEEVENTF_RIGHTUP,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            },
+        ];
+        let sent = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+        if sent != inputs.len() as u32 {
+            return Err(PlatformError::Other(
+                "SendInput right click failed".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn resolve_target_point_win(
+    hwnd: HWND,
+    snap: &SnapshotState,
+    element_id: Option<&str>,
+    x: Option<i32>,
+    y: Option<i32>,
+) -> Result<(i32, i32), PlatformError> {
+    let point = if let Some(eid) = element_id {
+        let elem = snap.controls.get(eid).ok_or_else(|| {
+            PlatformError::NotFound("Unknown control; inspect the window again".to_string())
+        })?;
+        let r = unsafe { elem.CurrentBoundingRectangle() }.map_err(|_| {
+            PlatformError::Other("Control has no clickable bounding rectangle".to_string())
+        })?;
+        ((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+    } else if let (Some(px), Some(py)) = (x, y) {
+        if px < 0 || py < 0 || (px as u32) >= snap.width || (py as u32) >= snap.height {
+            return Err(PlatformError::Other(
+                "Coordinates are outside the screenshot".to_string(),
+            ));
+        }
+        let [l, t, r, b] = snap.bounds;
+        let sx = l + ((f64::from(px) * f64::from(r - l)) / f64::from(snap.width)).round() as i32;
+        let sy = t + ((f64::from(py) * f64::from(b - t)) / f64::from(snap.height)).round() as i32;
+        (sx, sy)
+    } else {
+        return Err(PlatformError::Other(
+            "Give an element_id or screenshot coordinates".to_string(),
+        ));
+    };
+    unsafe {
+        let hit = WindowFromPoint(POINT {
+            x: point.0,
+            y: point.1,
+        });
+        if GetAncestor(hit, GA_ROOT) != hwnd {
+            return Err(PlatformError::Other(
+                "Another window covers the target; move it away and inspect again".to_string(),
+            ));
+        }
+    }
+    Ok(point)
+}
+
 fn handle_perform_action(
     state: &mut DesktopWorkerState,
     window_id: &str,
     action: DesktopAction,
 ) -> Result<String, PlatformError> {
     let (hwnd, title) = resolve_target_window(window_id, false, &state.protected_pids)?;
-    let snapshot_id = match &action {
-        DesktopAction::Click { snapshot_id, .. }
-        | DesktopAction::Type { snapshot_id, .. }
-        | DesktopAction::ClickCoordinate { snapshot_id, .. }
-        | DesktopAction::Hotkey { snapshot_id, .. }
-        | DesktopAction::Scroll { snapshot_id, .. } => snapshot_id.as_str(),
-    };
+    let snapshot_id = action.snapshot_id();
     let snap = verify_snapshot(state, hwnd, &title, snapshot_id)?;
+
+    if let DesktopAction::ReadText { element_id, .. } = &action {
+        let elem = snap
+            .controls
+            .get(element_id)
+            .ok_or_else(|| {
+                PlatformError::NotFound("Unknown control; inspect the window again".to_string())
+            })?
+            .clone();
+        unsafe {
+            if elem
+                .CurrentIsPassword()
+                .map(|b| b.as_bool())
+                .unwrap_or(false)
+            {
+                return Err(PlatformError::PermissionDenied(
+                    "Password fields are never read".to_string(),
+                ));
+            }
+            if let Ok(unk) = elem.GetCurrentPattern(UIA_ValuePatternId) {
+                if let Ok(vp) = unk.cast::<IUIAutomationValuePattern>() {
+                    if let Ok(v) = vp.CurrentValue() {
+                        let s = v.to_string();
+                        if !s.is_empty() {
+                            return Ok(truncate_chars(&s, 4000));
+                        }
+                    }
+                }
+            }
+            if let Ok(unk) = elem.GetCurrentPattern(UIA_TextPatternId) {
+                if let Ok(tp) = unk.cast::<IUIAutomationTextPattern>() {
+                    if let Ok(range) = tp.DocumentRange() {
+                        if let Ok(v) = range.GetText(-1) {
+                            let s = v.to_string();
+                            if !s.is_empty() {
+                                return Ok(truncate_chars(&s, 4000));
+                            }
+                        }
+                    }
+                }
+            }
+            let name = elem
+                .CurrentName()
+                .map(|b| b.to_string())
+                .unwrap_or_default();
+            // Read-only: keep snapshot valid and return extracted text.
+            return Ok(truncate_chars(&name, 4000));
+        }
+    }
 
     unsafe {
         let _ = SetForegroundWindow(hwnd);
@@ -1891,10 +2280,6 @@ fn handle_perform_action(
             ));
         }
     }
-
-    let snap_bounds = snap.bounds;
-    let snap_width = snap.width;
-    let snap_height = snap.height;
 
     match &action {
         DesktopAction::Click { element_id, .. } => {
@@ -1918,7 +2303,6 @@ fn handle_perform_action(
             };
 
             if let Err(err) = clicked {
-                // If occlusion check failed, propagate that security error directly.
                 if err.to_string().contains("covers the target") {
                     return Err(err);
                 }
@@ -1939,6 +2323,74 @@ fn handle_perform_action(
                 }
             }
         }
+        DesktopAction::Invoke { element_id, .. } => {
+            let elem = snap
+                .controls
+                .get(element_id)
+                .ok_or_else(|| {
+                    PlatformError::NotFound("Unknown control; inspect the window again".to_string())
+                })?
+                .clone();
+            let invoke_res = unsafe {
+                elem.GetCurrentPattern(UIA_InvokePatternId)
+                    .ok()
+                    .and_then(|unk| unk.cast::<IUIAutomationInvokePattern>().ok())
+                    .map(|invoke| invoke.Invoke())
+            };
+            match invoke_res {
+                Some(Ok(())) => {}
+                _ => {
+                    return Err(PlatformError::Other(
+                        "This control cannot be invoked; use click".to_string(),
+                    ));
+                }
+            }
+        }
+        DesktopAction::DoubleClick {
+            element_id, x, y, ..
+        } => {
+            let (cx, cy) = resolve_target_point_win(hwnd, snap, element_id.as_deref(), *x, *y)?;
+            click_screen_point(hwnd, cx, cy)?;
+            std::thread::sleep(Duration::from_millis(40));
+            click_screen_point(hwnd, cx, cy)?;
+        }
+        DesktopAction::RightClick {
+            element_id, x, y, ..
+        } => {
+            let (cx, cy) = resolve_target_point_win(hwnd, snap, element_id.as_deref(), *x, *y)?;
+            right_click_screen_point(hwnd, cx, cy)?;
+        }
+        DesktopAction::Select { element_id, .. } => {
+            let elem = snap
+                .controls
+                .get(element_id)
+                .ok_or_else(|| {
+                    PlatformError::NotFound("Unknown control; inspect the window again".to_string())
+                })?
+                .clone();
+            let selected = unsafe {
+                if let Ok(unk) = elem.GetCurrentPattern(UIA_SelectionItemPatternId) {
+                    if let Ok(pat) = unk.cast::<IUIAutomationSelectionItemPattern>() {
+                        pat.Select().is_ok()
+                    } else {
+                        false
+                    }
+                } else if let Ok(unk) = elem.GetCurrentPattern(UIA_ExpandCollapsePatternId) {
+                    if let Ok(pat) = unk.cast::<IUIAutomationExpandCollapsePattern>() {
+                        pat.Expand().is_ok()
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            };
+            if !selected {
+                let (cx, cy) = resolve_target_point_win(hwnd, snap, Some(element_id), None, None)?;
+                click_screen_point(hwnd, cx, cy)?;
+            }
+        }
+        DesktopAction::ReadText { .. } => unreachable!(),
         DesktopAction::Type {
             element_id, text, ..
         } => {
@@ -1961,14 +2413,12 @@ fn handle_perform_action(
                 }
                 let unk = elem.GetCurrentPattern(UIA_ValuePatternId).map_err(|_| {
                     PlatformError::Other(
-                        "This control is not an editable field; use a grounded visual action"
-                            .to_string(),
+                        "This control is not an editable field; use type_text".to_string(),
                     )
                 })?;
                 let value_pat: IUIAutomationValuePattern = unk.cast().map_err(|_| {
                     PlatformError::Other(
-                        "This control is not an editable field; use a grounded visual action"
-                            .to_string(),
+                        "This control is not an editable field; use type_text".to_string(),
                     )
                 })?;
                 if value_pat
@@ -1986,37 +2436,116 @@ fn handle_perform_action(
                     .map_err(|e| PlatformError::Other(format!("SetValue failed: {e}")))?;
             }
         }
-        DesktopAction::ClickCoordinate { x, y, .. } => {
-            if *x < 0 || *y < 0 || (*x as u32) >= snap_width || (*y as u32) >= snap_height {
+        DesktopAction::TypeText {
+            element_id, text, ..
+        } => {
+            if let Some(eid) = element_id.as_deref() {
+                let elem = snap
+                    .controls
+                    .get(eid)
+                    .ok_or_else(|| {
+                        PlatformError::NotFound(
+                            "Unknown control; inspect the window again".to_string(),
+                        )
+                    })?
+                    .clone();
+                unsafe {
+                    if elem
+                        .CurrentIsPassword()
+                        .map(|b| b.as_bool())
+                        .unwrap_or(false)
+                    {
+                        return Err(PlatformError::PermissionDenied(
+                            "Enter passwords yourself".to_string(),
+                        ));
+                    }
+                    let _ = elem.SetFocus();
+                }
+            }
+            if let Some(ref uia) = state.automation {
+                let focused_pw = unsafe {
+                    uia.GetFocusedElement()
+                        .ok()
+                        .and_then(|e| e.CurrentIsPassword().ok())
+                        .map(|b| b.as_bool())
+                        .unwrap_or(false)
+                };
+                if focused_pw {
+                    return Err(PlatformError::PermissionDenied(
+                        "Enter passwords yourself".to_string(),
+                    ));
+                }
+            }
+            if unsafe { GetForegroundWindow() != hwnd } {
                 return Err(PlatformError::Other(
-                    "Coordinates are outside the screenshot".to_string(),
+                    "The target window lost focus; no input was sent".to_string(),
                 ));
             }
-            let [l, t, r, b] = snap_bounds;
-            let sx =
-                l + ((f64::from(*x) * f64::from(r - l)) / f64::from(snap_width)).round() as i32;
-            let sy =
-                t + ((f64::from(*y) * f64::from(b - t)) / f64::from(snap_height)).round() as i32;
+            send_unicode_text(text)?;
+        }
+        DesktopAction::Drag {
+            element_id,
+            x,
+            y,
+            to_element_id,
+            to_x,
+            to_y,
+            ..
+        } => {
+            let (sx, sy) = resolve_target_point_win(hwnd, snap, element_id.as_deref(), *x, *y)?;
+            let (ex, ey) =
+                resolve_target_point_win(hwnd, snap, to_element_id.as_deref(), *to_x, *to_y)?;
+            unsafe {
+                let down = [
+                    send_mouse_move_abs(sx, sy),
+                    INPUT {
+                        r#type: INPUT_MOUSE,
+                        Anonymous: INPUT_0 {
+                            mi: MOUSEINPUT {
+                                dx: 0,
+                                dy: 0,
+                                mouseData: 0,
+                                dwFlags: MOUSEEVENTF_LEFTDOWN,
+                                time: 0,
+                                dwExtraInfo: 0,
+                            },
+                        },
+                    },
+                ];
+                let _ = SendInput(&down, std::mem::size_of::<INPUT>() as i32);
+                for step in 1..=10 {
+                    std::thread::sleep(Duration::from_millis(30));
+                    let ix = sx + (ex - sx) * step / 10;
+                    let iy = sy + (ey - sy) * step / 10;
+                    let mv = [send_mouse_move_abs(ix, iy)];
+                    let _ = SendInput(&mv, std::mem::size_of::<INPUT>() as i32);
+                }
+                let up = [
+                    send_mouse_move_abs(ex, ey),
+                    INPUT {
+                        r#type: INPUT_MOUSE,
+                        Anonymous: INPUT_0 {
+                            mi: MOUSEINPUT {
+                                dx: 0,
+                                dy: 0,
+                                mouseData: 0,
+                                dwFlags: MOUSEEVENTF_LEFTUP,
+                                time: 0,
+                                dwExtraInfo: 0,
+                            },
+                        },
+                    },
+                ];
+                let _ = SendInput(&up, std::mem::size_of::<INPUT>() as i32);
+            }
+        }
+        DesktopAction::ClickCoordinate { x, y, .. } => {
+            let (sx, sy) = resolve_target_point_win(hwnd, snap, None, Some(*x), Some(*y))?;
             click_screen_point(hwnd, sx, sy)?;
         }
         DesktopAction::Hotkey { keys, .. } => {
-            let normalized = keys.trim().to_ascii_uppercase();
-            let seq: &[VIRTUAL_KEY] = match normalized.as_str() {
-                "TAB" => &[VK_TAB],
-                "SHIFT+TAB" => &[VK_SHIFT, VK_TAB],
-                "ENTER" => &[VK_RETURN],
-                "ESC" => &[VK_ESCAPE],
-                "CTRL+A" => &[VK_CONTROL, VK_A],
-                "CTRL+C" => &[VK_CONTROL, VK_C],
-                "CTRL+F" => &[VK_CONTROL, VK_F],
-                "CTRL+S" => &[VK_CONTROL, VK_S],
-                "DOWN" => &[VK_DOWN],
-                "UP" => &[VK_UP],
-                "LEFT" => &[VK_LEFT],
-                "RIGHT" => &[VK_RIGHT],
-                _ => return Err(PlatformError::Other("Unsupported shortcut".to_string())),
-            };
-            send_hotkey_sequence(seq)?;
+            let seq = parse_win_hotkey(keys)?;
+            send_hotkey_sequence(&seq)?;
         }
         DesktopAction::Scroll { amount, .. } => {
             let [l, t, r, b] = get_window_rect_bounds(hwnd)?;

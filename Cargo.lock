@@ -5411,6 +5411,7 @@ dependencies = [
  "nvml-wrapper",
  "png 0.17.16",
  "serde",
+ "serde_json",
  "sysinfo 0.33.1",
  "thiserror 2.0.21",
  "tracing",
